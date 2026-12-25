@@ -16,6 +16,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Validate tag is semver on main
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+            echo "tag $TAG is not vX.Y.Z" >&2; exit 1; }
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor HEAD origin/main || {
+            echo "tag $TAG does not point at a commit on main" >&2; exit 1; }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
@@ -43,7 +54,7 @@ jobs:
             echo ""
             echo "## Play"
             echo ""
-            echo "- Online: https://nowpa.github.io/gitgauntlet/"
+            echo "- Online: https://nowpa.github.io/gitgauntlet/ (tracks latest main, may be ahead of this release)"
             echo "- Or unzip and open \`index.html\` — one file, no build step, no account."
             echo ""
             echo "## Verify"
@@ -52,7 +63,9 @@ jobs:
           } >> release-notes.md
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: gitgauntlet-${{ github.ref_name }}.zip
+          subject-path: |
+            gitgauntlet-${{ github.ref_name }}.zip
+            gitgauntlet-${{ github.ref_name }}.zip.sha256
       - name: Publish release with assets
         env:
           GH_TOKEN: ${{ github.token }}

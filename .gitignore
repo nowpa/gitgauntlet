@@ -3,6 +3,8 @@ node_modules/
 __pycache__/
 *.pyc
 .env
+.env.*
+release-notes.md
 *.pem
 *.key
 # Internal working notes, never published

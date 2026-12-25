@@ -5,14 +5,17 @@
 **Turn any public GitHub repository into a playable dungeon.**
 
 Enter `owner/repo` and GitGauntlet builds a dungeon from the real repo:
-files become artifacts to recover, open issues become enemies to close,
-and your recent commit history is your attack power. Collect every
-artifact, close every issue, then escape through the exit.
+files become artifacts to recover (sampled to at most 12), open issues
+become enemies to close (at most 8), and your recent commit history is
+your attack power. Collect every artifact, close every issue, then
+escape through the exit.
 
 One HTML file. No build step, no account, no dependencies.
 
 **▶ Play now: https://nowpa.github.io/gitgauntlet/** — or share a
 dungeon directly: https://nowpa.github.io/gitgauntlet/?repo=torvalds%2Flinux
+(Pages tracks the latest `main` build, which may include unreleased
+changes ahead of the latest tagged release.)
 
 ![Rendered illustration of the built-in demo dungeon: @ is you, ◆ are file artifacts, ✕ are open issues, ▦ is the locked exit](docs/demo.png)
 
@@ -47,7 +50,7 @@ issue, file, or pull-request page inside the repo — and press
 - **Copy share link** gives a URL like `index.html?repo=owner%2Frepo`
   that drops the next player into the same dungeon — the wall layout
   is seeded by the repo name (case-insensitively, like GitHub
-  itself), so the same repo at the same quest size gives the same
+  itself), so the same repo at the same artifact/enemy counts gives the same
   walls; if the repo has grown or shrunk a lot since, a wall or two
   may be carved differently so everything still fits, and the
   artifacts and enemies always reflect the repo as it is when the
@@ -89,25 +92,27 @@ node --test
 Honest list, not fine print:
 
 - Public repos only, read unauthenticated from your browser: GitHub's
-  60-requests/hour anonymous rate limit applies (each dungeon costs up
-  to 4 requests), and private repos fall back to the demo. The status
+  60-requests/hour anonymous rate limit applies (each dungeon costs
+  4 requests, 5 when a second issues page is needed — so about
+  12–15 dungeons an hour), and private repos fall back to the demo. The status
   line shows when the limit resets. No token support yet.
 - Open issues are read from the first API page (100, plus a second
   page if pull requests crowd out the enemies) and recent commits
-  from the first page (30), and huge file trees come back truncated
-  from the API —
+  from the first page (30); only the default branch's file tree is
+  read, and huge file trees come back truncated from the API —
   the dungeon is a sampled sketch of the repo, not the whole thing.
   Pull requests are excluded from the enemy list.
-- Attack power is just "the default branch's latest 30 commits fill
+- Attack power is just "the default branch's latest 30 valid commits fill
   the first API page, so you hit for 2 instead of 1" — it does not
   check how recent those commits actually are. Files are sampled
-  evenly from the sorted tree and issues evenly from the first page,
+  evenly from the sorted tree and issues evenly from the fetched page(s),
   not "the newest 8".
 - Hearts scale up on issue-heavy repos so no dungeon is
   mathematically unwinnable — the flip side is that combat has no
   real risk of losing; the challenge is exploring, not surviving.
   There is no difficulty setting, save game, or score persistence.
-  Refreshing restarts the same dungeon.
+  Refreshing reloads the repo from the API; **Restart dungeon**
+  replays the same seed without another API call.
 - Opening `index.html` as a local file works fully, but a share link
   copied there points at your local file; host the page (e.g. GitHub
   Pages) to share dungeons with other people. Share links strip any
@@ -123,7 +128,8 @@ Honest list, not fine print:
   the same seed without another API call; an enemy's title is shown when you
   close it (before that, the board label gives its number and HP),
   and XP is a score, not a progression system.
-  A modern browser is required; the anonymous rate limit is per IP,
+  A 2022-or-newer browser is required (roughly Safari 15.4+,
+  Chrome 93+, Firefox 105+); the anonymous rate limit is per IP,
   so shared networks (office/school NAT) exhaust it faster.
 
 ## How it compares
@@ -134,11 +140,11 @@ Honest list, not fine print:
 | | GitGauntlet | [gh-dungeons](https://github.com/leereilly/gh-dungeons) | Browser hackathon builds (e.g. [GitDungeon](https://devpost.com/software/gitdungeon), [Merge & Monsters](https://devpost.com/software/merge-monsters)) |
 |---|---|---|---|
 | Play it | One HTML file, no install, no account, no key | `gh extension install leereilly/gh-dungeons`, local clone | Devpost project pages; GitDungeon says 100% client-side, no backend or API keys (a live hosted page was not verified here) |
-| Dungeon from | Public repo's files (artifacts) + open issues (enemies) + commit count (attack) | Local repo, HEAD SHA seed, 5 BSP floors, fog of war, optional permadeath | GitDungeon: commit history with risk scoring. Merge & Monsters: commits/PRs for XP, open issues as monsters |
-| Private repos | No (demo fallback) | Yes (local) | Varies |
+| Dungeon from | Public repo's files (artifacts) + open issues (enemies) + commit count (attack) | Local repo; seed from repo identity, HEAD commit, and source-file hashes; 5 BSP floors, fog of war, optional permadeath | GitDungeon: commit history with risk scoring. Merge & Monsters: commits/PRs for XP, open issues as monsters |
+| Private repos | No (demo fallback) | Yes (local) | Not checked |
 | Depth | 1 floor, 20×15, text glyphs, no sound/save | Deeper roguelike | Deeper presentation; GitDungeon adds click-to-walk BFS pathfinding, a D-pad, sound, and report export |
-| Share link | `?repo=owner/repo`, layout seeded by repo name (same quest size, same walls) | No | Varies |
-| Winnable | Guaranteed by construction (layout + combat math, test-swept) | Roguelike rules | Varies |
+| Share link | `?repo=owner/repo`, layout seeded by repo name (same artifact/enemy counts, same walls) | No | Not checked |
+| Winnable | Guaranteed by construction (layout + combat math, test-swept) | Roguelike rules | Not checked |
 
 GitGauntlet's niche is the combination: one HTML file, a
 repo-name-seeded `?repo=` share link, files-plus-issues mapping, and a

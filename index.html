@@ -90,7 +90,10 @@
   </p>
   <footer>One HTML file. No build step, no account. Public repos are read through the
     GitHub REST API from your browser; if that fails, a built-in demo repo loads instead.
+    This page tracks the latest <code>main</code> build, which may be
+    ahead of the latest release.
     <a href="https://github.com/nowpa/gitgauntlet">Source on GitHub</a> ·
+    <a href="https://github.com/nowpa/gitgauntlet/releases">Releases</a> ·
     <a href="https://github.com/nowpa/gitgauntlet/issues">Report an issue</a></footer>
 </main>
 
@@ -171,7 +174,8 @@ const GitGauntletCore = (() => {
     const moves = { ArrowUp:[0,-1], ArrowDown:[0,1], ArrowLeft:[-1,0],
       ArrowRight:[1,0], w:[0,-1], s:[0,1], a:[-1,0], d:[1,0],
       W:[0,-1], S:[0,1], A:[-1,0], D:[1,0] };
-    return Object.hasOwn(moves, key) ? moves[key].slice() : null;
+    return Object.prototype.hasOwnProperty.call(moves, key)
+      ? moves[key].slice() : null;
   }
   /* Movement keys belong to the board only. Everywhere else — body,
      buttons, links — arrows/WASD keep their normal job (scrolling,
@@ -195,7 +199,7 @@ const GitGauntletCore = (() => {
     return [dx > 0 ? 1 : -1, 0];
   }
   /* Re-submitting the repo that is already loading must not spend
-     another 4 API requests; a different repo supersedes the load. */
+     up to 5 API requests; a different repo supersedes the load. */
   function isDuplicateLoad(pending, owner, repo) {
     return !!pending
       && String(pending.owner).toLowerCase() === String(owner).toLowerCase()
@@ -488,7 +492,7 @@ const GitGauntletCore = (() => {
      fetchJson(url) resolves parsed JSON; on failure it rejects with an
      Error that may carry .status, .rateLimitRemaining, .rateLimitReset
      (epoch seconds) and .retryAfter (seconds). Network failures reject
-     with no .status. Only the file tree is essential: a repo with issues
+     with no .status. Repo metadata and the file tree are essential: a repo with issues
      disabled (410), a commits hiccup, or one rate-limited call must not
      throw away a dungeon that mostly loaded — those degrade to notes. */
   async function loadRepoData(owner, repo, fetchJson) {

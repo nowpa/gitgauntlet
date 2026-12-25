@@ -4,7 +4,8 @@
 
 Only the latest release is supported.
 
-GitGauntlet is zero-dependency. It runs entirely in your browser and only reads the public GitHub REST API; the only data it sends is the repo name you type, to api.github.com; it needs no token. A crafted input that
+GitGauntlet is zero-dependency. It runs entirely in your browser and only reads the public GitHub REST API; the only data it sends to GitHub is the owner/repo you type
+(to api.github.com); it needs no token. A crafted input that
 crashes it, hangs it, or injects markup/script into its output is a
 security bug, not just a bug.
 
