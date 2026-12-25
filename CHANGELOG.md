@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Repository infrastructure: code of conduct and support guide,
+  CodeQL, immutable releases, protected release tags, selected
+  GitHub-owned actions with full-SHA pinning required, and CI that
+  runs once per pull request instead of duplicating push and
+  pull-request runs.
+
 ## 0.1.0 - 2026-12-25
 
 First release. Play online at https://nowpa.github.io/gitgauntlet/
