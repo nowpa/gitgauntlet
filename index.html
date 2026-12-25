@@ -151,7 +151,7 @@ const GitGauntletCore = (() => {
      checks. Supplementary-plane ranges use exact surrogate pairs:
      tag+E0100-E01EF, musical 1D173-1D17A, shorthand 1BCA0-1BCA3,
      16FE4, Egyptian 13430. Visible neighbours stay. */
-  const INVISIBLE_RE = /\uDB40[\uDC00-\uDDEF]|\uD834[\uDD73-\uDD7A]|\uD82F[\uDCA0-\uDCA3]|\uD81B\uDFE4|\uD80D[\uDC30-\uDC3F]|[\uD83F\uD87F\uD8BF\uD8FF\uD93F\uD97F\uD9BF\uD9FF\uDA3F\uDA7F\uDABF\uDAFF\uDB3F\uDB7F\uDBBF][\uDFFE-\uDFFF]|[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b\u200e\u200f\u2028\u2029\u202a-\u202e\u2060-\u206f\u2800\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\uffff\ufdd0-\ufdef]/g;
+  const INVISIBLE_RE = /\uDB40[\uDC00-\uDDEF]|\uD834[\uDD73-\uDD7A]|\uD82F[\uDCA0-\uDCA3]|\uD81B\uDFE4|\uD80D[\uDC30-\uDC3F]|[\uD83F\uD87F\uD8BF\uD8FF\uD93F\uD97F\uD9BF\uD9FF\uDA3F\uDA7F\uDABF\uDAFF\uDB3F\uDB7F\uDBBF\uDBFF][\uDFFE-\uDFFF]|[\u0080-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b\u200e\u200f\u2028\u2029\u202a-\u202e\u2060-\u206f\u2800\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\uffff\ufdd0-\ufdef]/g;
   const stripInvisible = v => String(v).replace(INVISIBLE_RE, "");
 
   /* What a stranger actually pastes: "owner/repo", the repo URL, or a
