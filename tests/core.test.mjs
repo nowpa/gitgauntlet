@@ -747,6 +747,10 @@ test("move messages carry position; page wires key gate and pad takeover", () =>
   assert.equal(Core.isRetryableLoad({status:404}), false);
   assert.equal(Core.isRetryableLoad({kind:"empty"}), false);
   assert.equal(Core.isRetryableLoad({status:503}), true);
+  assert.deepEqual(plain(Core.parseRepoInput(
+    "https://nowpa.github.io//gitgauntlet")), {owner:"nowpa", repo:"gitgauntlet"});
+  assert.equal(Core.shareUrl("https://user:p?ss@host.example/play", "a", "b"),
+    "https://host.example/play?repo=a%2Fb");
   assert.deepEqual(plain(Core.sample([1,2,3], 1)), [1]);
   assert.match(html, /repo parameter could not be read/);
 });

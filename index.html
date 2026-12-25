@@ -217,7 +217,7 @@ const GitGauntletCore = (() => {
       || s.match(/^(?:www\.)?github\.com\/([^/]+)\/([^/]+)(?:\/.*)?$/i)
       || s.match(/^https?:\/\/api\.github\.com\/repos\/([^/]+)\/([^/]+)(?:\/.*)?$/i)
       || s.match(/^https?:\/\/raw\.githubusercontent\.com\/([^/]+)\/([^/]+)(?:\/.*)?$/i)
-      || s.match(/^(?:https?:\/\/)?(?!www\.)([A-Za-z0-9-]+)\.github\.io(?:\/([^/]+))?(?:\/.*)?$/i)
+      || s.match(/^(?:https?:\/\/)?(?!www\.)([A-Za-z0-9-]+)\.github\.io(?:\/+([^/]+))?(?:\/.*)?$/i)
       || s.match(/^([^/\s]+)\s*\/\s*([^/\s]+)\/?$/);
     if (!m) return null;
     if (!m[2]) m = [m[0], m[1], m[1] + ".github.io"];  // user Pages root
@@ -241,8 +241,9 @@ const GitGauntletCore = (() => {
     // Strip any embedded credentials (https://user:pass@host/…) so a
     // copied share link — or the address bar after replaceState —
     // never leaks them to the next player.
-    const base = String(href || "").replace(/[?#].*$/, "")
-      .replace(/^((?:[A-Za-z][A-Za-z0-9+.-]*:)?\/\/)[^/?#]*@/, "$1");
+    const base = String(href || "")
+      .replace(/^((?:[A-Za-z][A-Za-z0-9+.-]*:)?\/\/)[^/]*@/, "$1")
+      .replace(/[?#].*$/, "");
     return base + (owner && repo ? shareQuery(owner, repo) : "");
   }
   /* Arrow/WASD movement, without hijacking browser shortcuts:
@@ -529,7 +530,11 @@ const GitGauntletCore = (() => {
     const p = s.player;
     const left = s.artifacts.filter(a => !a.taken).length;
     const foes = s.enemies.filter(e => e.alive).length;
-    return "Game board. You are at column " + (p.x + 1) + ", row " + (p.y + 1) +
+    return "Game board for " + s.name + ". " +
+      (s.status === "won" ? "Dungeon cleared. Press Restart dungeon to play again. "
+       : s.status === "lost" ? "The backlog wins. Press Restart dungeon to retry. "
+       : "") +
+      "You are at column " + (p.x + 1) + ", row " + (p.y + 1) +
       " of " + s.width + " by " + s.height + ". North: " + at(p.x, p.y - 1) +
       ". East: " + at(p.x + 1, p.y) + ". South: " + at(p.x, p.y + 1) +
       ". West: " + at(p.x - 1, p.y) + ". Hearts " + s.hearts +
@@ -934,6 +939,7 @@ function draw() {
                   ", issues left " + (state.issuesKnown === false
                     ? "unknown (not loaded)" : leftE) + ".";
   if ($("log").textContent !== logText) {
+    clearTimeout(draw.trailingTimer);
     draw.logGen = (draw.logGen || 0) + 1;
     $("log").textContent = logText; draw.announceRepeat = false;
   }
