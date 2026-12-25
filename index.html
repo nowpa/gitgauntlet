@@ -160,6 +160,7 @@ const GitGauntletCore = (() => {
     "oauth", "billing", "advisories"]);
   function parseRepoInput(input) {
     if (typeof input !== "string") return null;
+    input = input.trim();
     if (input.length > 8192) {
       // A deep blob URL still names its repo in the first segments.
       if (!/github\.com\//i.test(input.slice(0, 200))) return null;
@@ -170,7 +171,7 @@ const GitGauntletCore = (() => {
     // A pasted GitGauntlet share link names its repo in ?repo=, which
     // outranks the hosting path (nowpa/gitgauntlet itself).
     const queryAt = s.search(/[?#]/);
-    if (queryAt > 0 && /[?&#;]repo(?:=|;|&|#|$)/i.test(s.slice(queryAt))
+    if (queryAt >= 0 && /[?&#;]repo(?:=|;|&|#|$)/i.test(s.slice(queryAt))
         && !/github\.com\//i.test(s.slice(0, queryAt))) {
       const st = repoParamState("?" + s.slice(queryAt + 1).split("#")[0]);
       if (st.kind === "ok") return st.repo;
@@ -196,7 +197,7 @@ const GitGauntletCore = (() => {
         "--upload-pack", "-u", "--reference-if-able", "--server-option",
         "--bundle-uri", "--depth", "--shallow-since", "--shallow-exclude",
         "--revision"]);  // --also-filter-submodules is boolean
-      const tokens = cloneMatch[1].split(/\s+/).slice(0, 64);
+      const tokens = cloneMatch[1].split(/\s+/).slice(0, 1024);
       let url = null;
       for (let i = 0; i < tokens.length; i++) {
         const tok = tokens[i];
@@ -223,6 +224,11 @@ const GitGauntletCore = (() => {
     if (/(?:github\.com|githubusercontent\.com)/i.test(s))
       s = s.replace(/(?:\s--\S+(?:\s+[^\s-][^\s]*)?)+$/, "");
     if (!s) return null;
+    if (!s.includes("/") && /%2f/i.test(s)) {
+      try { s = decodeURIComponent(s); } catch { /* keep */ }
+    }
+    s = s.replace(/^git\+(https?|ssh):\/\//i, "$1://")
+         .replace(/(github\.com|github\.io)\.(?=[/:]|$)/gi, "$1");
     let m = s.match(/^(?:git@|(?:ssh|git):\/\/(?:git@)?)(?:ssh\.)?github\.com(?::\d+)?[:/]([^/]+)\/([^/]+)\/?$/i)
       || s.match(/^(?:https?:)?\/\/(?:[^/@]+@)?(?:www\.)?github\.com(?::443)?\/([^/]+)\/([^/]+)(?:\/.*)?$/i)
       || s.match(/^(?:www\.)?github\.com\/([^/]+)\/([^/]+)(?:\/.*)?$/i)
@@ -232,11 +238,16 @@ const GitGauntletCore = (() => {
       || s.match(/^([^/\s]+)\s*\/\s*([^/\s]+)\/?$/);
     if (!m) return null;
     if (!m[2]) m = [m[0], m[1], m[1] + ".github.io"];  // user Pages root
-    const owner = m[1], repo = m[2].replace(/\.git$/i, "").replace(/\.+$/, "");
-    if (owner.length > 39 || repo.length > 100
+    const dec = v => { try { return decodeURIComponent(v); }
+                       catch { return v; } };
+    const owner = dec(m[1]);
+    let repo = dec(m[2]).replace(/\.git$/i, "");
+    if (/[A-Za-z0-9]/.test(repo)) repo = repo.replace(/\.+$/, "");
+    if (owner.length > 39 || repo.length > 100 || !repo
+        || repo === "." || repo === ".."
         || !/^[A-Za-z0-9](?:-?[A-Za-z0-9])*$/.test(owner)
         || RESERVED_OWNERS.has(owner.toLowerCase())
-        || !/^[A-Za-z0-9._-]+$/.test(repo) || !/[A-Za-z0-9]/.test(repo))
+        || !/^[A-Za-z0-9._-]+$/.test(repo))
       return null;
     return { owner, repo };
   }
@@ -383,7 +394,7 @@ const GitGauntletCore = (() => {
     const labels = raw.map(l => String(
       typeof l === "string" ? l
         : (l && typeof l.name === "string" ? l.name : ""))
-      .normalize("NFKC").normalize("NFD")
+      .slice(0, 200).normalize("NFKC").normalize("NFD")
       .replace(/[\u0300-\u036f]/g, "").slice(0, 100).toLowerCase());
     const word = w => labels.some(l => {
       // Every occurrence: "not a bug, real bug" still counts.
@@ -395,11 +406,13 @@ const GitGauntletCore = (() => {
         if (/^[- ]free(?:[^a-z]|$)/.test(after)) continue;
         if (/^:\s*none(?:[^a-z]|$)/.test(after)) continue;
         if (l.trim() === w + ": none") continue;
+        if (/^:\s*low(?:[^a-z]|$)/.test(after)) continue;
         if (!/(?:^|[^a-z])(?:not|non|no|never|anti|without)(?:[- ]a)?[- ]$/.test(before)
             && !/(?:^|[^a-z])(?:not|non|no|never|anti|without)-$/.test(before)
             && !/(?:not really|no longer|isn't|isnt|is not|formerly)(?: a)? $/.test(before)
             && !/(?:^|[^a-z])(?:ex|zero|no-longer|isnt-a)-$/.test(before)
-            && !/(?:free of|free from|zero|was a|ex) $/.test(before)
+            && !/(?:free of|free from|zero|was a|was|ex|not a real|no actual|formerly) $/.test(before)
+            && !/(?:formerly|was)-$/.test(before)
             && !/not-a-[a-z]+-$/.test(before))
           return true;
         re.lastIndex = m.index + m[1].length + w.length;
@@ -610,7 +623,7 @@ const GitGauntletCore = (() => {
       ". East: " + at(p.x + 1, p.y) + ". South: " + at(p.x, p.y + 1) +
       ". West: " + at(p.x - 1, p.y) + ". Hearts " + s.hearts +
       ". Artifacts left " + left + ", issues left " +
-      (s.issuesKnown === false ? "unknown (issues did not load)" : foes) +
+      (s.issuesKnown === false ? "unknown (issues did not fully load)" : foes) +
       ". Exit at column " + (s.exit.x + 1) + ", row " + (s.exit.y + 1) +
       (questDone(s) ? " (open)." : " (locked until the quest is done).") +
       (s.status === "playing" ? " Move with arrow keys or W A S D." : "");
@@ -671,7 +684,7 @@ const GitGauntletCore = (() => {
       s.status = "won"; s.xp += 50;
       s.message = "Dungeon cleared: " + s.name + " is yours" +
         (s.issuesKnown === false
-          ? " (open issues never loaded, so this clear is partial)" : "") +
+          ? " (open issues did not fully load, so this clear is partial)" : "") +
         " at column " +
         (nx + 1) + ", row " + (ny + 1) + ". Final XP " + s.xp + ".";
     } else {
@@ -740,9 +753,14 @@ const GitGauntletCore = (() => {
     const meta = await fetchJson(base);
     const rawBranch = meta && typeof meta.default_branch === "string" && meta.default_branch.length <= 255
       ? meta.default_branch : "";
-    const branch = rawBranch && !rawBranch.includes("..")
-      && !rawBranch.split("/").some(seg => seg === "." || seg === ".." || !seg)
-      && /^[\p{L}\p{N}._\/+@-]+$/u.test(rawBranch) ? rawBranch : "HEAD";
+    const branchOk = rawBranch && rawBranch !== "@"
+      && !rawBranch.includes("..") && !rawBranch.includes("@{")
+      && !/[\u0000-\u0020\u007f~^:?*[\\]/.test(rawBranch)
+      && !rawBranch.startsWith("-") && !rawBranch.endsWith("/")
+      && !rawBranch.endsWith(".")
+      && rawBranch.split("/").every(seg => seg
+          && !seg.startsWith(".") && !seg.endsWith(".lock"));
+    const branch = branchOk ? rawBranch : "HEAD";
     const optional = p => p.then(value => ({ ok: true, value }),
                                  err => ({ ok: false, err }));
     const [tree, issues, commits] = await Promise.all([
@@ -774,6 +792,20 @@ const GitGauntletCore = (() => {
       throw e;
     }
     const notes = [];
+    const metaBad = !(meta && typeof meta === "object"
+      && !Array.isArray(meta)
+      && !(typeof meta.message === "string" && meta.message)
+      && (meta.full_name === undefined
+          || (typeof meta.full_name === "string"
+              && parseRepoInput(meta.full_name))));
+    if (metaBad) notes.push("Repo metadata could not be read fully, " +
+      "so counts may be incomplete.");
+    const treeBad = tree.truncated !== undefined
+        && typeof tree.truncated !== "boolean"
+      || tree.tree.some(t => !(t && typeof t === "object"
+          && typeof t.type === "string" && typeof t.path === "string"));
+    if (treeBad) notes.push("Some file-list entries could not be " +
+      "read, so the dungeon may be partial.");
     if (tree.tree.some(t => t && t.type === "commit"))
       notes.push("Submodules are not explored; only files in this " +
                  "repo itself became artifacts.");
@@ -815,6 +847,24 @@ const GitGauntletCore = (() => {
         const page2 = await optional(
           fetchJson(base + "/issues?state=open&per_page=100&page=2"));
         if (page2.ok && Array.isArray(page2.value)) {
+          if (page2.value.some(i => i && typeof i === "object"
+              && !i.pull_request
+              && ((i.state !== undefined
+                    && !["open","closed"].includes(
+                         String(i.state).trim().toLowerCase()))
+                  || (i.title !== undefined
+                      && typeof i.title !== "string")
+                  || (i.labels !== undefined
+                      && !Array.isArray(i.labels))))
+              || page2.value.some(i => !(i && typeof i === "object"
+              && !Array.isArray(i)
+              && (i.pull_request
+                  || String(i.state).toLowerCase() === "closed"
+                  || (Number.isInteger(i.number) && i.number > 0))))) {
+            issuesIncomplete = true;
+            notes.push("Some open-issue entries could not be read, " +
+              "so the enemy count may be incomplete.");
+          }
           issueList = issueList.concat(realIssues(page2.value));
           if (page2.value.length >= 100
               && issueList.length >= MAX_ENEMIES)
@@ -838,6 +888,24 @@ const GitGauntletCore = (() => {
       } else if (issues.value.length >= 100)
         notes.push("Enemies are sampled from the first page of open " +
           "issues; this repo may have more.");
+      const fieldBad = list => list.some(i => i
+        && typeof i === "object" && !i.pull_request
+        && ((i.state !== undefined
+              && !["open","closed"].includes(
+                   String(i.state).trim().toLowerCase()))
+            || (i.title !== undefined && typeof i.title !== "string")
+            || (i.labels !== undefined && !Array.isArray(i.labels))
+            || (Array.isArray(i.labels) && i.labels.some(l =>
+                  !(typeof l === "string"
+                    || (l && typeof l.name === "string"))))
+            || ("pull_request" in i
+                && !(i.pull_request
+                     && typeof i.pull_request === "object"))));
+      if (fieldBad(issues.value)) {
+        issuesIncomplete = true;
+        notes.push("Some issue fields could not be read, so enemy " +
+          "strength may be understated.");
+      }
       if (issues.value.some(i => !(i && typeof i === "object"
               && !Array.isArray(i)
               && (i.pull_request || String(i.state).toLowerCase() === "closed"
@@ -861,7 +929,7 @@ const GitGauntletCore = (() => {
     if (commits.ok && Array.isArray(commits.value)) {
       const shas = new Set(commits.value.filter(c => c
         && typeof c === "object" && typeof c.sha === "string" && /^[0-9a-f]{7,64}$/i.test(c.sha))
-        .map(c => c.sha));
+        .map(c => c.sha.toLowerCase()));
       commitCount = Math.min(30, shas.size);
       if (commits.value.some(c => !(c && typeof c === "object"
               && typeof c.sha === "string" && /^[0-9a-f]{7,64}$/i.test(c.sha)))) {
@@ -891,10 +959,10 @@ const GitGauntletCore = (() => {
                              l && typeof l === "object" ? { name: l.name } : l)
                          : i.labels })),
                      commits: commitCount,
-                     issuesKnown: Boolean(!issuesIncomplete && (
+                     issuesKnown: Boolean(!issuesIncomplete && !metaBad && !treeBad && (
                        (issues.ok && Array.isArray(issues.value))
                        || (issues.err && issues.err.status === 410))),
-                     commitsKnown: Boolean(!commitsMalformed
+                     commitsKnown: Boolean(!commitsMalformed && !metaBad && !treeBad
                        && commits.ok && Array.isArray(commits.value)),
                    }, notes, canonical };
   }
@@ -1054,7 +1122,7 @@ function draw() {
       ? " (recent commits unknown)" : " (from " + state.commits + " recent commits)")],
     ["Artifacts", got + "/" + state.artifacts.length],
     ["Issues closed", state.issuesKnown === false
-      ? "unknown (not loaded)" : closed + "/" + state.enemies.length],
+      ? "unknown (not fully loaded)" : closed + "/" + state.enemies.length],
   ];
   for (const [k, v] of bits) {
     const span = document.createElement("span");
@@ -1067,7 +1135,7 @@ function draw() {
   const logText = state.message + " Hearts " + state.hearts +
                   ". Artifacts left " + leftA +
                   ", issues left " + (state.issuesKnown === false
-                    ? "unknown (not loaded)" : leftE) + ".";
+                    ? "unknown (not fully loaded)" : leftE) + ".";
   if ($("log").textContent !== logText) {
     clearTimeout(draw.trailingTimer);
     draw.logGen = (draw.logGen || 0) + 1;

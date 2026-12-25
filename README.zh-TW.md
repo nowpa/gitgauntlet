@@ -2,7 +2,8 @@
 
 **把公開 GitHub repo 變成可玩的地城。** 輸入 `owner/repo`：
 檔案是待回收的寶物（最多 12）、open issues 是敵人（最多 8）、
-近期 commit 數是攻擊力。收集全部寶物、關閉全部 issue、從出口逃出。
+最新 30 筆 commit 是否填滿第一頁決定攻擊力。收集地城內全部寶物、
+關閉抽樣的 issue、從出口逃出（issue 未完整載入時通關會標示 partial）。
 
 ▶ 立即遊玩：https://nowpa.github.io/gitgauntlet/
 分享地城：https://nowpa.github.io/gitgauntlet/?repo=torvalds%2Flinux

@@ -1003,3 +1003,20 @@ test("hash share, mixed malformed, label compounds", async () => {
   assert.equal(r.data.issuesKnown, false);
   assert.equal(r.data.commitsKnown, false);
 });
+
+test("punctuation repos, encoded and VCS paste forms", () => {
+  for (const [input, want] of [
+    ["o/_",{owner:"o",repo:"_"}], ["o/-",{owner:"o",repo:"-"}],
+    ["https://github.com/%6fwner/repo",{owner:"owner",repo:"repo"}],
+    ["owner%2Frepo",{owner:"owner",repo:"repo"}],
+    ["?repo=owner%2Frepo",{owner:"owner",repo:"repo"}],
+    ["https://github.com./owner/repo",{owner:"owner",repo:"repo"}],
+    ["git+https://github.com/owner/repo.git",{owner:"owner",repo:"repo"}],
+    ["git+ssh://git@github.com/owner/repo.git",{owner:"owner",repo:"repo"}],
+    [" ".repeat(9000)+"owner/repo"+" ".repeat(9000),{owner:"owner",repo:"repo"}],
+  ]) assert.deepEqual(plain(Core.parseRepoInput(input)), want, input.slice(0,40));
+  assert.equal(Core.parseRepoInput("o/."), null);
+  assert.equal(Core.parseRepoInput("o/.."), null);
+  assert.equal(Core.enemyHp({labels:["not a real bug"]}), 2);
+  assert.equal(Core.enemyHp({labels:["critical: low"]}), 2);
+});

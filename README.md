@@ -9,9 +9,10 @@ back to the built-in demo, with the status line saying why.)
 
 Enter `owner/repo` and GitGauntlet builds a dungeon from the real repo:
 files become artifacts to recover (sampled to at most 12), open issues
-become enemies to close (at most 8), and your recent commit history is
-your attack power. Collect every artifact, close every issue, then
-escape through the exit.
+become enemies to close (sampled to at most 8), and whether the
+latest 30 commits fill the first API page is your attack power.
+Collect every artifact in the dungeon, close every sampled issue,
+then escape through the exit.
 
 One HTML file. No build step, no account, no dependencies.
 
@@ -142,8 +143,8 @@ Honest list, not fine print:
 
 ## How it compares
 
-"Repo as dungeon" has company — here is the honest picture
-(checked 2026-12-25):
+"Repo as dungeon" has company — selected comparisons
+(checked 2026-12-26):
 
 | | GitGauntlet | [gh-dungeons](https://github.com/leereilly/gh-dungeons) | Browser hackathon builds (e.g. [GitDungeon](https://devpost.com/software/gitdungeon), [Merge & Monsters](https://devpost.com/software/merge-monsters)) |
 |---|---|---|---|
@@ -154,7 +155,12 @@ Honest list, not fine print:
 | Share link | `?repo=owner/repo`, layout seeded by repo name (same artifact/enemy counts, same walls) | No | Not checked |
 | Winnable | Guaranteed by construction (layout + combat math, test-swept) | Roguelike rules | Not checked |
 
-Also in this space: [Codebase Dungeon](https://github.com/aimadetools/codebase-dungeon)
+Also in this space: [repo-dungeon](https://github.com/samvermaaa/repo-dungeon)
+(samvermaaa, 0 stars when checked 2026-12-26; pixel-art dungeon, biggest
+file is the boss) and [gitquest](https://github.com/Saber5656/gitquest)
+(Saber5656, 0 stars; commits earn XP, dead code becomes monsters).
+GitDungeon lists OAuth/PAT private-repo support as a future item, not
+shipped. Also: [Codebase Dungeon](https://github.com/aimadetools/codebase-dungeon)
 (aimadetools; per its [dev.to write-up](https://dev.to/ai_made_tools/i-turned-any-github-repo-into-a-playable-dungeon-gemma-4-finds-real-bugs-and-turns-them-into-314k)) has an AI model read the source and turn real bugs
 into a text adventure with a code-review report — deeper analysis,
 but it is built on an AI model reading the source, where
@@ -188,9 +194,10 @@ support: [SUPPORT.md](SUPPORT.md); code of conduct:
 [SECURITY.md](SECURITY.md); changes: [CHANGELOG.md](CHANGELOG.md).
 
 GitGauntlet is not affiliated with GitHub, Git, or Atari's Gauntlet.
-Built with AI assistance; every claim above is backed by the test
-suite or a linked source. No telemetry, no analytics, no tracking:
-the only network calls are to api.github.com for the repo you type.
+Built with AI assistance; claims above are backed by the test
+suite or a linked source where practical. No telemetry, no
+analytics, no tracking: the game's own fetches go only to
+api.github.com for the repo you type.
 
 繁體中文：[README.zh-TW.md](README.zh-TW.md)
 
