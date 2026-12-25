@@ -970,6 +970,15 @@ const GitGauntletCore = (() => {
   /* Turn a load failure into something a stranger can act on, instead of
      a bare "GitHub API 403" that hides whether to wait, fix the name,
      or check their connection. */
+  function isSamlMessage(msg) {
+    if (!msg || !/SAML/i.test(msg)) return false;
+    if (/\bno SAML\b/i.test(msg)
+        || /SAML[^.]*\bnot\s+(?:required|enabled)\b/i.test(msg)
+        || /(?:authorization|SSO|enforcement)[^.]*\bnot\s+(?:required|enabled)\b/i.test(msg)
+        || /SAML[^.]*\bis not\b/i.test(msg)) return false;
+    return /SAML[^.]*\b(?:required|authorization|SSO|enforcement)\b/i.test(msg)
+      || /\b(?:required|authorization|SSO|enforcement)\b[^.]*SAML/i.test(msg);
+  }
   function describeLoadError(err, owner, repo) {
     const name = owner + "/" + repo;
     if (err && err.kind === "too-big")
@@ -987,8 +996,7 @@ const GitGauntletCore = (() => {
         (err.archived ? " (The repo is archived.)" : "");
     const status = err && err.status;
     if (status === 403 || status === 429) {
-      if (err.apiMessage && /SAML[^.]*\b(?:required|authorization|SSO)\b/i.test(err.apiMessage)
-        && !/SAML is not/i.test(err.apiMessage))
+      if (isSamlMessage(err.apiMessage))
         return "GitHub requires SAML SSO authorization for this " +
                "organization (403), so this page cannot load " + name + ".";
       if (err.rateLimitRemaining === 0)
@@ -1039,8 +1047,7 @@ const GitGauntletCore = (() => {
         .includes(err.kind)) return false;
     if ([400, 401, 404, 409, 410, 422, 451].includes(err.status))
       return false;
-    if (err.status === 403 && err.apiMessage && /SAML[^.]*\b(?:required|authorization|SSO)\b/i.test(err.apiMessage)
-        && !/SAML is not/i.test(err.apiMessage))
+    if (err.status === 403 && isSamlMessage(err.apiMessage))
       return false;
     return true;
   }

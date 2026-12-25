@@ -1020,3 +1020,16 @@ test("punctuation repos, encoded and VCS paste forms", () => {
   assert.equal(Core.enemyHp({labels:["not a real bug"]}), 2);
   assert.equal(Core.enemyHp({labels:["critical: low"]}), 2);
 });
+
+test("SAML enforcement and negation", () => {
+  const msg = m => Core.describeLoadError(
+    {status:403, rateLimitRemaining:0, apiMessage:m}, "a","b");
+  assert.match(msg("Resource protected by organization SAML enforcement"), /SAML/);
+  assert.doesNotMatch(msg("SAML SSO not required"), /requires SAML/);
+  assert.doesNotMatch(msg("No SAML SSO required"), /requires SAML/);
+  assert.doesNotMatch(msg("SAML authorization is not required"), /requires SAML/);
+  assert.equal(Core.isRetryableLoad({status:403,
+    apiMessage:"Resource protected by organization SAML enforcement"}), false);
+  assert.equal(Core.isRetryableLoad({status:403,
+    apiMessage:"SAML SSO not required"}), true);
+});
