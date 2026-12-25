@@ -712,7 +712,13 @@ test("move messages carry position; page wires key gate and pad takeover", () =>
   assert.match(html, /ev\.isComposing/);
   assert.match(html, /ev\.repeat && now - lastKeyMoveAt < 120/);
   assert.match(html, /btn\.setPointerCapture/);
-  assert.match(html, /already loaded — restarted without another API call/);
+  assert.match(html, /already loaded — restarted from the start \(progress reset\)/);
+  assert.match(html, /retryRepo = \{ owner, repo \}/);
+  assert.match(html, /const target = currentRepo \|\| retryRepo/);
+  assert.match(html, /still loading — this repo is not verified yet/);
+  assert.match(html, /retryRepo = null; \$\("repo-input"\)\.value = "";/);
+  assert.match(html, /Cached copy from earlier this session/);
+  assert.match(html, /while \(loadCache\.size > 20\)/);
   assert.match(html, /repo parameter could not be read/);
 });
 

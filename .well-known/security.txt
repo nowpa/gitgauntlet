@@ -1,3 +1,5 @@
 Contact: https://github.com/nowpa/gitgauntlet/security/advisories/new
 Policy: https://github.com/nowpa/gitgauntlet/blob/main/SECURITY.md
 Preferred-Languages: en, zh-Hant
+Expires: 2027-12-25T00:00:00.000Z
+Canonical: https://nowpa.github.io/gitgauntlet/.well-known/security.txt

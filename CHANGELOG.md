@@ -5,6 +5,8 @@
 Planned as 0.1.1; not yet tagged or released.
 
 ### Added
+- CITATION.cff, security.txt, accessibility statement, and
+  links to sibling projects.
 - Open Graph/Twitter metadata, a favicon, and footer links to the
   source, releases, and issue tracker.
 - Touch: direction buttons repeat while held; a horizontal swipe
@@ -14,6 +16,12 @@ Planned as 0.1.1; not yet tagged or released.
   **Cancel load** appears while a dungeon is loading.
 
 ### Fixed
+- A failed or cancelled first load can be retried with **Reload
+  repo** (it previously had no target while the demo was showing);
+  Back/Forward reuses already-loaded dungeons instead of spending
+  more API quota; embedded copies no longer auto-load a shared
+  repo on the visitor's quota; copying a share link while a repo
+  is still loading now says the repo is not verified yet.
 - A broken `?repo=` share link now says so instead of silently
   passing the demo off as the shared dungeon; renamed repos load
   under their canonical name (with a note, and archived repos are

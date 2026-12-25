@@ -158,7 +158,8 @@ const GitGauntletCore = (() => {
         "-o", "--config", "-c", "--template", "--separate-git-dir",
         "--filter", "--jobs", "-j", "--reference", "--upstream-remote-name",
         "--upload-pack", "-u", "--reference-if-able", "--server-option",
-        "--bundle-uri", "--depth", "--shallow-since", "--shallow-exclude"]);
+        "--bundle-uri", "--depth", "--shallow-since", "--shallow-exclude",
+        "--revision", "--also-filter-submodules"]);
       const tokens = cloneMatch[1].split(/\s+/);
       let url = null;
       for (let i = 0; i < tokens.length; i++) {
@@ -378,8 +379,10 @@ const GitGauntletCore = (() => {
       .replace(/[\u0000-\u001f\u007f]/g, "␣")
       .replace(/[\u034f\u115f\u1160\u17b4\u180b-\u180f\u2028\u2029\u2061-\u2065\u2800\u3164\ufe00-\ufe0e\uffa0\ufff9-\ufffb]/g, "")
       .replace(/\uD81A\uDC00/g, "").replace(/\uD83A\uDD73/g, "")
+      .replace(/[\u0080-\u009f]/g, "")
       .replace(/[\u0085\u00ad\u061c\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u206f\ufeff]/g, "")
-      .replace(/\uDB40[\uDC00-\uDC7F]/g, "");
+      .replace(/\uDB40[\uDC00-\uDC7F]/g, "")
+      .replace(/([\u0300-\u036f]){4,}/g, "$1$1$1");
     /* The locked exit is a wall until the quest is done, so it must
        not be the only passage to a quest tile (about 0.6% of seeds
        soft-locked that way). Pick the farthest free tile whose
@@ -801,6 +804,8 @@ const Core = GitGauntletCore;
 const $ = id => document.getElementById(id);
 let state = null, currentRepo = null, currentData = null, pendingRepo = null;
 let shareSeq = 0, shareWriteChain = null, lastAlias = null, hasUserDungeon = false;
+let retryRepo = null;  // failed/cancelled first load: Reload retries it
+const loadCache = new Map();  // Back/Forward must not reburn API quota
 const padStops = [];  // a second finger on another button takes over  // only the latest share click may update field/status
 
 function setStatus(text, isError) {
@@ -879,7 +884,7 @@ function draw() {
 function start(data, repo, focusBoard) {
   state = Core.buildWorld(data); currentRepo = repo || null;
   currentData = data;
-  if (repo) hasUserDungeon = true;
+  if (repo) { hasUserDungeon = true; retryRepo = null; }
   shareSeq++;  // any in-flight share copy is now stale
   for (const stop of padStops) stop();
   const field = $("share-link"); field.hidden = true; field.value = "";
@@ -935,6 +940,8 @@ async function fetchJson(url, outerSignal) {
 let loadSeq = 0;  // only the latest load may replace the dungeon
 let loadAbort = null;  // aborting a superseded load saves rate limit
 function cancelPendingLoad() {
+  if (pendingRepo && !currentRepo) retryRepo = pendingRepo;
+  shareSeq++; $("share-link").hidden = true;
   loadSeq++; pendingRepo = null;
   $("game").removeAttribute("aria-busy"); $("cancel-btn").hidden = true;
   if (loadAbort) { loadAbort.abort(); loadAbort = null; }
@@ -943,7 +950,7 @@ const focusDescriptor = () => {
   const el = document.activeElement;
   return !el || el === document.body ? "BODY" : (el.id || el.tagName);
 };
-async function loadRepo(owner, repo, focusBoard, pushHistory) {
+async function loadRepo(owner, repo, focusBoard, pushHistory, bypassCache) {
   if (loadAbort) loadAbort.abort();  // superseded: stop spending requests
   const ctrl = new AbortController(); loadAbort = ctrl;
   const seq = ++loadSeq;
@@ -954,6 +961,26 @@ async function loadRepo(owner, repo, focusBoard, pushHistory) {
   $("game").setAttribute("aria-busy", "true"); $("cancel-btn").hidden = false;
   $("share-link").hidden = true;
   setStatus("Loading " + owner + "/" + repo + " from GitHub…");
+  shareSeq++; $("share-link").hidden = true;
+  const cacheKey = (owner + "/" + repo).toLowerCase();
+  if (!bypassCache && loadCache.has(cacheKey)) {
+    const cached = loadCache.get(cacheKey);
+    pendingRepo = null; loadAbort = null;
+    $("game").removeAttribute("aria-busy"); $("cancel-btn").hidden = true;
+    $("repo-input").value = cached.shown.owner + "/" + cached.shown.repo;
+    lastAlias = { from: { owner, repo }, to: cached.shown };
+    start(cached.data, cached.shown, mayFocus());
+    document.title = "GitGauntlet — " + cached.shown.owner + "/" + cached.shown.repo;
+    const shareTarget = Core.shareUrl(location.href,
+      cached.shown.owner, cached.shown.repo);
+    if (pushHistory) {
+      try { history.pushState(null, "", shareTarget); }
+      catch { safeReplaceUrl(shareTarget); }
+    } else safeReplaceUrl(shareTarget);
+    setStatus(cached.notes.join(" ") +
+      " (Cached copy from earlier this session — Reload repo refetches it.)");
+    return;
+  }
   try {
     const { data, notes, canonical } = await Core.loadRepoData(owner, repo,
       url => fetchJson(url, ctrl.signal));
@@ -961,6 +988,11 @@ async function loadRepo(owner, repo, focusBoard, pushHistory) {
     pendingRepo = null; loadAbort = null;
     $("game").removeAttribute("aria-busy"); $("cancel-btn").hidden = true;
     const shown = canonical || { owner, repo };
+    loadCache.set(cacheKey, { data, notes, shown });
+    loadCache.set((shown.owner + "/" + shown.repo).toLowerCase(),
+                  { data, notes, shown });
+    while (loadCache.size > 20)  // bounded: drop oldest first
+      loadCache.delete(loadCache.keys().next().value);
     lastAlias = { from: { owner, repo }, to: shown };
     const typedParsed = Core.parseRepoInput($("repo-input").value);
     if (typedParsed && Core.isDuplicateLoad(typedParsed, owner, repo)
@@ -977,13 +1009,15 @@ async function loadRepo(owner, repo, focusBoard, pushHistory) {
   } catch (err) {
     if (seq !== loadSeq) return;  // aborted/superseded: stay silent
     pendingRepo = null; loadAbort = null;
+    if (!currentRepo) retryRepo = { owner, repo };
     $("game").removeAttribute("aria-busy"); $("cancel-btn").hidden = true;
     $("share-link").hidden = true;
     if (currentData) {  // never destroy a dungeon in progress
       setStatus(Core.describeLoadError(err, owner, repo) +
                 (hasUserDungeon && currentRepo
                   ? " Your current dungeon is unchanged."
-                  : " You are still playing the built-in demo repo."), true);
+                  : " You are still playing the built-in demo repo." +
+                    " Press Reload repo to retry " + owner + "/" + repo + "."), true);
       return;
     }
     start(Core.demoData(), null, mayFocus());
@@ -1011,7 +1045,8 @@ $("repo-form").addEventListener("submit", ev => {
     if (pendingRepo) cancelPendingLoad();
     state = Core.buildWorld(currentData); draw();
     setStatus(parsed.owner + "/" + parsed.repo +
-      " is already loaded — restarted without another API call.");
+      " is already loaded — restarted from the start (progress reset) " +
+      "without another API call. Use Reload repo to refetch it.");
     $("game").focus({ preventScroll: true }); return;
   }
   loadRepo(parsed.owner, parsed.repo, true, true);
@@ -1026,28 +1061,37 @@ $("restart-btn").addEventListener("click", () => {
   state = Core.buildWorld(currentData); draw();  // same seed, no API call
   $("game").focus({ preventScroll: true });  // explicit replay: keys work at once
 });
+let lastReloadAt = 0;
 $("reload-btn").addEventListener("click", () => {
-  if (!currentRepo) {
-    setStatus(pendingRepo
-      ? "Already loading " + pendingRepo.owner + "/" + pendingRepo.repo + "…"
-      : "Load a repo first — Reload fetches it fresh from GitHub.");
+  const target = currentRepo || retryRepo;
+  if (pendingRepo) {
+    setStatus("Already loading " + pendingRepo.owner + "/" +
+              pendingRepo.repo + "…"); return;
+  }
+  if (!target) {
+    setStatus("Load a repo first — Reload fetches it fresh from GitHub.");
     return;
   }
-  if (Core.isDuplicateLoad(pendingRepo, currentRepo.owner, currentRepo.repo)) {
-    setStatus("Already loading " + currentRepo.owner + "/" + currentRepo.repo + "…");
-    return;
+  if (Date.now() - lastReloadAt < 2000) {
+    setStatus("Reload is cooling down — give GitHub a breath."); return;
   }
-  loadRepo(currentRepo.owner, currentRepo.repo, true);
+  lastReloadAt = Date.now();
+  loadRepo(target.owner, target.repo, true, false, true);
 });
 $("cancel-btn").addEventListener("click", () => {
   if (!pendingRepo) return;
+  const was = pendingRepo;
   cancelPendingLoad();
   $("share-link").hidden = true;
-  setStatus("Load cancelled — your current dungeon is unchanged.");
+  setStatus("Load cancelled — your current dungeon is unchanged." +
+    (retryRepo && was ? " Press Reload repo to retry " +
+     was.owner + "/" + was.repo + "." : ""));
+  $("game").focus({ preventScroll: true });  // Cancel hides itself
 });
 $("demo-btn").addEventListener("click", () => {
   shareSeq++; $("share-link").hidden = true;
   cancelPendingLoad();  // a repo load in flight must not replace the demo
+  retryRepo = null; $("repo-input").value = "";
   setStatus(""); start(Core.demoData(), null, true);
   document.title = "GitGauntlet — turn a public GitHub repo into a playable dungeon";
   try { history.pushState(null, "", Core.shareUrl(location.href)); }
@@ -1058,8 +1102,13 @@ $("share-btn").addEventListener("click", async () => {
   const target = pendingRepo || currentRepo;
   const url = Core.shareUrl(location.href,
     target && target.owner, target && target.repo);
-  const note = (location.protocol === "file:"
+  const note = ((location.protocol === "data:" || location.protocol === "blob:")
+    ? " (this page was opened from a data/blob URL, so the link " +
+      "will not work for anyone else)" : "")
+    + (location.protocol === "file:"
     ? " (that points at your local file — host this page to share it)" : "")
+    + (pendingRepo ? " (still loading — this repo is not verified yet;" +
+       " the link only works if the load succeeds)" : "")
     + (target ? "" : " (demo link: it carries no repo, so the next " +
        "player gets the built-in demo)");
   const field = $("share-link");
@@ -1160,7 +1209,8 @@ window.addEventListener("popstate", () => {
     $("repo-input").value = st.repo.owner + "/" + st.repo.repo;
     loadRepo(st.repo.owner, st.repo.repo, false);
   } else {
-    cancelPendingLoad(); start(Core.demoData(), null, false);
+    cancelPendingLoad(); retryRepo = null; $("repo-input").value = "";
+    start(Core.demoData(), null, false);
     document.title = "GitGauntlet — turn a public GitHub repo into a playable dungeon";
     if (st.kind === "invalid")
       setStatus("That share link's repo parameter could not be read, " +
@@ -1172,13 +1222,21 @@ const fromUrl = Core.repoParamState(location.search);
 if (fromUrl.kind === "ok") {
   $("repo-input").value = fromUrl.repo.owner + "/" + fromUrl.repo.repo;
   start(Core.demoData(), null, false);  // playable while it loads
-  loadRepo(fromUrl.repo.owner, fromUrl.repo.repo, false);
+  if (window.self !== window.top) {
+    // Embedded by a third party: don't spend the visitor's anonymous
+    // GitHub quota without a click.
+    retryRepo = fromUrl.repo;
+    setStatus("Embedded view: press Enter dungeon to load " +
+      fromUrl.repo.owner + "/" + fromUrl.repo.repo + ".");
+  } else loadRepo(fromUrl.repo.owner, fromUrl.repo.repo, false);
 } else {
   start(Core.demoData(), null, false);
-  if (fromUrl.kind === "invalid")
+  if (fromUrl.kind === "invalid") {
+    safeReplaceUrl(Core.shareUrl(location.href));
     setStatus("That share link's repo parameter could not be read, " +
       "so this is the built-in demo repo, not the shared dungeon. " +
       "Check the link or type owner/repo above.", true);
+  }
 }
 </script>
 </body>
