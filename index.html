@@ -772,9 +772,11 @@ const GitGauntletCore = (() => {
                              l && typeof l === "object" ? { name: l.name } : l)
                          : i.labels })),
                      commits: commitCount,
-                     issuesKnown: (issues.ok && Array.isArray(issues.value))
-                       || (issues.err && issues.err.status === 410),
-                     commitsKnown: commits.ok && Array.isArray(commits.value),
+                     issuesKnown: Boolean(
+                       (issues.ok && Array.isArray(issues.value))
+                       || (issues.err && issues.err.status === 410)),
+                     commitsKnown: Boolean(
+                       commits.ok && Array.isArray(commits.value)),
                    }, notes, canonical };
   }
 
@@ -1152,7 +1154,7 @@ $("repo-form").addEventListener("submit", ev => {
 });
 $("restart-btn").addEventListener("click", () => {
   if (!currentData) return;
-  shareSeq++;
+  shareSeq++; retryRepo = null;  // Restart means stay: Reload = current
   if (pendingRepo) {  // restart means "stay here": cancel the load
     cancelPendingLoad(); retryRepo = null; $("share-link").hidden = true;
     setStatus("Load cancelled — restarting the current dungeon.");
