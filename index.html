@@ -756,12 +756,12 @@ const GitGauntletCore = (() => {
     else
       notes.push("Recent commits could not be loaded, so attack power is at its base."
         + rateLimitWhen(commits.err));
-    if ((files.length > MAX_FILES || issueList.length > MAX_ENEMIES)
-        && issueList.length)
-      notes.push("Quest sampled: " + Math.min(files.length, MAX_FILES) +
-        " of at least " + blobPaths.length + " fetched files and " +
-        Math.min(issueList.length, MAX_ENEMIES) + " of at least " +
-        issueList.length + " fetched open issues are in this dungeon.");
+    if (files.length > MAX_FILES)
+      notes.push("Quest sampled: " + MAX_FILES + " of at least " +
+        blobPaths.length + " fetched files are artifacts here.");
+    if (issueList.length > MAX_ENEMIES)
+      notes.push("Quest sampled: " + MAX_ENEMIES + " of at least " +
+        issueList.length + " fetched open issues are enemies here.");
     const name = canonical ? canonical.owner + "/" + canonical.repo
                            : owner + "/" + repo;
     return { data: { name, files,

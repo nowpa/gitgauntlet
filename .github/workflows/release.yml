@@ -108,7 +108,7 @@ jobs:
               remote_digest="$(gh release view "$TAG" --json assets \
                 --jq ".assets[] | select(.name == \"$want\") | .digest")"
               local_digest="sha256:$(sha256sum "$want" | cut -d' ' -f1)"
-              if [ -n "$remote_digest" ] && [ "$remote_digest" != "$local_digest" ]; then
+              if [ -n "$remote_digest" ] && [ "$remote_digest" != "null" ] && [ "$remote_digest" != "$local_digest" ]; then
                 echo "existing asset $want digest $remote_digest != rebuilt $local_digest" >&2
                 exit 1
               fi
