@@ -57,7 +57,7 @@
   a { color:var(--accent); text-decoration:underline; }
   @media (forced-colors: active) { canvas { forced-color-adjust:none; } }
   @media (max-width:320px) { .pad button { width:48px; height:44px; } }
-  canvas[aria-busy="true"] { opacity:.55; }
+  canvas[aria-busy="true"] { outline:3px dashed var(--gold); outline-offset:2px; }
   @media print {
     body { background:#fff; color:#000; }
     form, .pad, footer, #share-link { display:none; }
@@ -72,7 +72,7 @@
 <main>
 <noscript><p>GitGauntlet needs JavaScript to build the dungeon.
 The source and instructions are at
-<a href="https://github.com/nowpa/gitgauntlet">github.com/nowpa/gitgauntlet</a>.</p></noscript>
+<a href="https://github.com/nowpa/gitgauntlet" target="_blank" rel="noopener">github.com/nowpa/gitgauntlet</a>.</p></noscript>
   <h1><span class="g">Git</span>Gauntlet</h1>
   <p class="tagline">Turn a public GitHub repository into a playable dungeon.
      Files are artifacts, open issues are enemies, commits are your power.</p>
@@ -91,7 +91,8 @@ The source and instructions are at
   <input id="share-link" type="text" readonly hidden aria-label="Share link">
 
   <div class="hud" id="hud"></div>
-  <canvas id="game" width="800" height="600" tabindex="0" role="img"
+  <canvas id="game" width="800" height="600" tabindex="0" role="group"
+          aria-roledescription="playable dungeon board"
           aria-label="Game board. Use arrow keys or W A S D to move.">Game board: use arrow keys or W A S D to move.</canvas>
 
   <div class="pad" role="group" aria-label="Touch controls">
@@ -114,13 +115,13 @@ The source and instructions are at
     GitHub REST API from your browser; if that fails, a built-in demo repo loads instead.
     This page tracks the latest <code>main</code> build, which may be
     ahead of the latest release.
-    <a href="https://github.com/nowpa/gitgauntlet">Source on GitHub</a> ·
-    <a href="https://github.com/nowpa/gitgauntlet/releases">Releases</a> ·
-    <a href="https://github.com/nowpa/gitgauntlet/issues">Report an issue</a> ·
+    <a href="https://github.com/nowpa/gitgauntlet" target="_blank" rel="noopener">Source on GitHub</a> ·
+    <a href="https://github.com/nowpa/gitgauntlet/releases" target="_blank" rel="noopener">Releases</a> ·
+    <a href="https://github.com/nowpa/gitgauntlet/issues" target="_blank" rel="noopener">Report an issue</a> ·
     More by <a href="https://github.com/nowpa">nowpa</a>:
-    <a href="https://github.com/nowpa/cap-or-clean">CapOrClean</a> ·
-    <a href="https://github.com/nowpa/triggerkiln">TriggerKiln</a> ·
-    <a href="https://github.com/nowpa/repofresco">RepoFresco</a></footer>
+    <a href="https://github.com/nowpa/cap-or-clean" target="_blank" rel="noopener">CapOrClean</a> ·
+    <a href="https://github.com/nowpa/triggerkiln" target="_blank" rel="noopener">TriggerKiln</a> ·
+    <a href="https://github.com/nowpa/repofresco" target="_blank" rel="noopener">RepoFresco</a></footer>
 </main>
 
 <script id="core">
@@ -155,6 +156,13 @@ const GitGauntletCore = (() => {
     }
     let s = input.normalize("NFKC").trim()
       .replace(/[\u200b\ufeff]/g, "").trim();
+    // A pasted GitGauntlet share link names its repo in ?repo=, which
+    // outranks the hosting path (nowpa/gitgauntlet itself).
+    const queryAt = s.indexOf("?");
+    if (queryAt > 0 && /(?:^|[?&])repo=/i.test(s.slice(queryAt))) {
+      const st = repoParamState(s.slice(queryAt).split("#")[0]);
+      if (st.kind === "ok") return st.repo;
+    }
     // Clone commands, token by token: boolean flags, value flags,
     // "--", then the URL/repo; anything after it (directory, more
     // flags) is not part of the repo.
@@ -174,7 +182,7 @@ const GitGauntletCore = (() => {
         "--filter", "--jobs", "-j", "--reference", "--upstream-remote-name",
         "--upload-pack", "-u", "--reference-if-able", "--server-option",
         "--bundle-uri", "--depth", "--shallow-since", "--shallow-exclude",
-        "--revision", "--also-filter-submodules"]);
+        "--revision"]);  // --also-filter-submodules is boolean
       const tokens = cloneMatch[1].split(/\s+/);
       let url = null;
       for (let i = 0; i < tokens.length; i++) {
@@ -317,8 +325,9 @@ const GitGauntletCore = (() => {
   /* Evenly sample up to `cap` items so huge repos still map to one dungeon. */
   function sample(items, cap) {
     if (items.length <= cap) return items.slice();
-    const out = [], step = items.length / cap;
-    for (let i = 0; i < cap; i++) out.push(items[Math.floor(i * step)]);
+    const out = [];
+    for (let i = 0; i < cap; i++)
+      out.push(items[Math.round(i * (items.length - 1) / (cap - 1))]);
     return out;
   }
 
@@ -726,7 +735,9 @@ const GitGauntletCore = (() => {
             "pull-request-filled first page, but the second page " +
             "could not be loaded." + rateLimitWhen(page2.err));
         }
-      }
+      } else if (issues.value.length >= 100)
+        notes.push("Enemies are sampled from the first page of open " +
+          "issues; this repo may have more.");
     } else
       notes.push(issues.err && issues.err.status === 410
         ? "Issues are disabled on this repo, so the dungeon has no enemies."
@@ -739,6 +750,11 @@ const GitGauntletCore = (() => {
     else
       notes.push("Recent commits could not be loaded, so attack power is at its base."
         + rateLimitWhen(commits.err));
+    if (files.length > MAX_FILES || issueList.length > MAX_ENEMIES)
+      notes.push("Quest sampled: " + Math.min(files.length, MAX_FILES) +
+        " of " + files.length + " files and " +
+        Math.min(issueList.length, MAX_ENEMIES) + " of " +
+        issueList.length + " open issues are in this dungeon.");
     const name = canonical ? canonical.owner + "/" + canonical.repo
                            : owner + "/" + repo;
     return { data: { name, files, issues: issueList,
@@ -839,7 +855,8 @@ function setStatus(text, isError) {
 }
 function draw() {
   if (!state) return;
-  const ctx = $("game").getContext("2d");
+  const ctx = $("game").getContext && $("game").getContext("2d");
+  if (!ctx) { $("log").textContent = Core.boardDescription(state); return; }
   const tw = $("game").width / state.width, th = $("game").height / state.height;
   ctx.fillStyle = "#010409"; ctx.fillRect(0, 0, $("game").width, $("game").height);
   ctx.fillStyle = "#57606a";  // ≥3:1 against the board background
@@ -904,6 +921,8 @@ function start(data, repo, focusBoard) {
   currentData = data;
   if (repo) { hasUserDungeon = true; retryRepo = null; }
   shareSeq++;  // any in-flight share copy is now stale
+  clearTimeout(draw.trailingTimer); draw.announceRepeat = false;
+  draw.logGen = (draw.logGen || 0) + 1;
   for (const stop of padStops) stop();
   const field = $("share-link"); field.hidden = true; field.value = "";
   draw();
@@ -927,7 +946,9 @@ async function fetchJson(url, outerSignal) {
     else outerSignal.addEventListener("abort", onOuterAbort, { once: true });
   }
   try {
-    const r = await fetch(url, { headers: { Accept: "application/vnd.github+json" },
+    const r = await fetch(url, { headers: { Accept: "application/vnd.github+json",
+                                 "X-GitHub-Api-Version": "2022-11-28" },
+                                 referrerPolicy: "no-referrer", cache: "no-store",
                                  signal: ctrl.signal });
     if (!r.ok) {
       const e = new Error("GitHub API " + r.status);
@@ -1199,7 +1220,7 @@ for (const btn of document.querySelectorAll("[data-move]")) {
     doMove(dx, dy); suppressClickUntil = Date.now() + 500;
     delay = setTimeout(() => { repeat = setInterval(() => doMove(dx, dy), 140); }, 400);
   });
-  for (const evName of ["pointerup", "pointercancel"])
+  for (const evName of ["pointerup", "pointercancel", "lostpointercapture"])
     btn.addEventListener(evName, stop);  // capture keeps events on the button
   window.addEventListener("blur", () => stop());
   btn.addEventListener("contextmenu", ev => ev.preventDefault());  // long-press
@@ -1231,6 +1252,7 @@ $("game").addEventListener("pointerup", ev => {
 });
 $("game").addEventListener("lostpointercapture", ev => {
   swipePointers.delete(ev.pointerId);
+  if (swipeStart && ev.pointerId === swipeStart.id) swipeStart = null;
 });
 $("game").addEventListener("pointercancel", ev => {
   swipePointers.delete(ev.pointerId);

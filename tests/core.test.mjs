@@ -728,6 +728,18 @@ test("move messages carry position; page wires key gate and pad takeover", () =>
     "https://host.example/play?repo=a%2Fb");
   assert.match(html, /cancelPendingLoad\(\); retryRepo = st\.repo;/);
   assert.match(html, /const target = retryRepo \|\| currentRepo;/);
+  assert.match(html, /lostpointercapture/);
+  assert.match(html, /clearTimeout\(draw\.trailingTimer\)/);
+  assert.deepEqual(plain(Core.sample([0,1,2,3,4,5,6,7,8,9], 3)), [0, 5, 9]);
+  assert.deepEqual(plain(Core.parseRepoInput(
+    "git clone --also-filter-submodules https://github.com/a/b.git")),
+    {owner:"a", repo:"b"});
+  assert.deepEqual(plain(Core.parseRepoInput(
+    "git clone https://github.com/a/b.git --also-filter-submodules")),
+    {owner:"a", repo:"b"});
+  assert.deepEqual(plain(Core.parseRepoInput(Core.shareUrl(
+    "https://nowpa.github.io/gitgauntlet/", "torvalds", "linux"))),
+    {owner:"torvalds", repo:"linux"});  // share link round-trip
   assert.match(html, /repo parameter could not be read/);
 });
 

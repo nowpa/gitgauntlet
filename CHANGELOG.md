@@ -16,6 +16,8 @@ Planned as 0.1.1; not yet tagged or released.
   **Cancel load** appears while a dungeon is loading.
 
 ### Fixed
+- Sampling now includes both ends of a huge file/issue list
+  (the selected subset changes versus earlier builds).
 - Reload retries the repo whose load failed or was cancelled,
   even while another dungeon is loaded. Share links strip
   credentials containing `@` in the password.
