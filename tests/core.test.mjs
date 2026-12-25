@@ -714,7 +714,7 @@ test("move messages carry position; page wires key gate and pad takeover", () =>
   assert.match(html, /btn\.setPointerCapture/);
   assert.match(html, /already loaded — restarted from the start \(progress reset\)/);
   assert.match(html, /retryRepo = \{ owner, repo \}/);
-  assert.match(html, /const target = currentRepo \|\| retryRepo/);
+  
   assert.match(html, /still loading — this repo is not verified yet/);
   assert.match(html, /retryRepo = null; \$\("repo-input"\)\.value = "";/);
   assert.match(html, /Cached copy from earlier this session/);
@@ -724,6 +724,10 @@ test("move messages carry position; page wires key gate and pad takeover", () =>
   assert.match(html, /History navigation in an embed/);
   assert.match(html, /const files = sample\(blobPaths, 50000\)/);
   assert.match(Core.boardDescription(w), /Exit at column/);
+  assert.equal(Core.shareUrl("https://user:p@ss@host.example/play", "a", "b"),
+    "https://host.example/play?repo=a%2Fb");
+  assert.match(html, /cancelPendingLoad\(\); retryRepo = st\.repo;/);
+  assert.match(html, /const target = retryRepo \|\| currentRepo;/);
   assert.match(html, /repo parameter could not be read/);
 });
 

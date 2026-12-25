@@ -70,6 +70,9 @@
 </head>
 <body>
 <main>
+<noscript><p>GitGauntlet needs JavaScript to build the dungeon.
+The source and instructions are at
+<a href="https://github.com/nowpa/gitgauntlet">github.com/nowpa/gitgauntlet</a>.</p></noscript>
   <h1><span class="g">Git</span>Gauntlet</h1>
   <p class="tagline">Turn a public GitHub repository into a playable dungeon.
      Files are artifacts, open issues are enemies, commits are your power.</p>
@@ -229,7 +232,7 @@ const GitGauntletCore = (() => {
     // copied share link — or the address bar after replaceState —
     // never leaks them to the next player.
     const base = String(href || "").replace(/[?#].*$/, "")
-      .replace(/^((?:[A-Za-z][A-Za-z0-9+.-]*:)?\/\/)[^/?#@]*@/, "$1");
+      .replace(/^((?:[A-Za-z][A-Za-z0-9+.-]*:)?\/\/)[^/?#]*@/, "$1");
     return base + (owner && repo ? shareQuery(owner, repo) : "");
   }
   /* Arrow/WASD movement, without hijacking browser shortcuts:
@@ -962,7 +965,8 @@ function hideCancel() {
   $("cancel-btn").hidden = true;
 }
 function cancelPendingLoad() {
-  if (pendingRepo && !currentRepo) retryRepo = pendingRepo;
+  if (pendingRepo && !Core.isDuplicateLoad(currentRepo,
+      pendingRepo.owner, pendingRepo.repo)) retryRepo = pendingRepo;
   shareSeq++; $("share-link").hidden = true;
   loadSeq++; pendingRepo = null;
   $("game").removeAttribute("aria-busy"); hideCancel();
@@ -1035,13 +1039,14 @@ async function loadRepo(owner, repo, focusBoard, pushHistory, bypassCache) {
   } catch (err) {
     if (seq !== loadSeq) return;  // aborted/superseded: stay silent
     pendingRepo = null; loadAbort = null;
-    if (!currentRepo) retryRepo = { owner, repo };
+    retryRepo = { owner, repo };
     $("game").removeAttribute("aria-busy"); hideCancel();
     $("share-link").hidden = true;
     if (currentData) {  // never destroy a dungeon in progress
       setStatus(Core.describeLoadError(err, owner, repo) +
                 (hasUserDungeon && currentRepo
-                  ? " Your current dungeon is unchanged."
+                  ? " Your current dungeon is unchanged." +
+                    " Press Reload repo to retry " + owner + "/" + repo + "."
                   : " You are still playing the built-in demo repo." +
                     " Press Reload repo to retry " + owner + "/" + repo + "."), true);
       return;
@@ -1058,10 +1063,13 @@ $("repo-input").addEventListener("keydown", ev => {
 $("repo-form").addEventListener("submit", ev => {
   ev.preventDefault();
   const parsed = Core.parseRepoInput($("repo-input").value);
-  if (!parsed) { if (pendingRepo) cancelPendingLoad();
+  if (!parsed) { const wasPending = pendingRepo;
+    if (pendingRepo) cancelPendingLoad();
     $("share-link").hidden = true;
     setStatus("Enter a repo as owner/repo, or paste a GitHub URL " +
-    "for it (an issue or file page inside the repo works too).", true); return; }
+    "for it (an issue or file page inside the repo works too)." +
+    (wasPending ? " The load of " + wasPending.owner + "/" +
+     wasPending.repo + " was cancelled." : ""), true); return; }
   if (Core.isDuplicateLoad(pendingRepo, parsed.owner, parsed.repo)) {
     setStatus("Already loading " + parsed.owner + "/" + parsed.repo + "…"); return;
   }
@@ -1081,7 +1089,7 @@ $("restart-btn").addEventListener("click", () => {
   if (!currentData) return;
   shareSeq++;
   if (pendingRepo) {  // restart means "stay here": cancel the load
-    cancelPendingLoad(); $("share-link").hidden = true;
+    cancelPendingLoad(); retryRepo = null; $("share-link").hidden = true;
     setStatus("Load cancelled — restarting the current dungeon.");
   }
   state = Core.buildWorld(currentData); draw();  // same seed, no API call
@@ -1089,7 +1097,7 @@ $("restart-btn").addEventListener("click", () => {
 });
 let lastReloadAt = 0;
 $("reload-btn").addEventListener("click", () => {
-  const target = currentRepo || retryRepo;
+  const target = retryRepo || currentRepo;
   if (pendingRepo) {
     setStatus("Already loading " + pendingRepo.owner + "/" +
               pendingRepo.repo + "…"); return;
@@ -1237,7 +1245,7 @@ window.addEventListener("popstate", () => {
         !loadCache.has((st.repo.owner + "/" + st.repo.repo).toLowerCase())) {
       // History navigation in an embed must not spend visitor quota
       // either; cached dungeons cost nothing and still load.
-      retryRepo = st.repo;
+      cancelPendingLoad(); retryRepo = st.repo;
       setStatus("Embedded view: press Enter dungeon to load " +
         st.repo.owner + "/" + st.repo.repo + ".");
     } else loadRepo(st.repo.owner, st.repo.repo, false);

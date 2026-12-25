@@ -16,6 +16,9 @@ Planned as 0.1.1; not yet tagged or released.
   **Cancel load** appears while a dungeon is loading.
 
 ### Fixed
+- Reload retries the repo whose load failed or was cancelled,
+  even while another dungeon is loaded. Share links strip
+  credentials containing `@` in the password.
 - Embedded copies no longer spend visitor quota via Back/Forward
   either; typing the next repo during a load no longer loses the
   keyboard when it finishes; hiding Cancel no longer drops focus.

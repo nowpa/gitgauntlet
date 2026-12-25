@@ -28,7 +28,11 @@ extracts the section by this heading):
 
 Delete any "Planned as …; not yet tagged or released." line when
 you do this, and do not add Play/Verify sections (the workflow
-appends them). Before tagging, verify the heading extracts:
+appends them). Sync `CITATION.cff` `version:` and `date-released:`
+to the same version and date (the workflow rejects a mismatch),
+confirm the tagged commit's CI run is 6/6 success (cancelled does
+not count), and update the `Tests:` count from a fresh
+`node --test`. Before tagging, verify the heading extracts:
 
 ```bash
 version=0.1.1
