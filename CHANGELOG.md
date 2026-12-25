@@ -19,6 +19,18 @@ Planned as 0.1.1; not yet tagged or released.
   **Cancel load** appears while a dungeon is loading.
 
 ### Fixed
+- A vanished default branch (tree 404) now retries HEAD instead of
+  reporting the repo as not found, and a tree failure aborts the
+  optional issues/commits calls instead of spending quota. A tree
+  whose only blobs are malformed is a retryable unreadable response,
+  not an empty repo. Ghost issues (blank title/labels) and empty
+  repo metadata report unknown/partial instead of silent confidence,
+  page-2 issue fields use the exact page-1 rules and notes, and the
+  API Link header decides whether a second issues page exists.
+  Throttle/SAML negation is clause-wise, a primary rate-limit
+  message is recognised without headers, an empty rate header no
+  longer reads as zero remaining, and the session cache refreshes
+  and evicts rename aliases as a pair.
 - Issue state whitespace/case is normalised on both issue pages
   (a padded "closed" no longer becomes an enemy), page-2 fields are
   checked as strictly as page 1, a non-object `pull_request` or a
@@ -97,7 +109,7 @@ Planned as 0.1.1; not yet tagged or released.
   Restart cancels a pending load. Ghost API objects (issues
   without a number, commits without a SHA) are ignored.
 
-Tests: 67.
+Tests: 68.
 
 ## 0.1.0 - 2026-12-25
 

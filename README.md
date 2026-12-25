@@ -101,13 +101,15 @@ Honest list, not fine print:
 
 - Public repos only, read unauthenticated from your browser: GitHub's
   60-requests/hour anonymous rate limit applies (each dungeon costs
-  4 requests, 5 when a second issues page is needed — so about
-  12–15 dungeons an hour; failed and partial requests count too),
+  4 requests, 5 when a second issues page is needed (6 if the
+  reported default branch has vanished and HEAD is retried) — so
+  about 10–15 dungeons an hour; failed and partial requests count too),
   and private repos fall back to the demo on first load (a dungeon
   in progress is kept instead). The status
   line shows when the limit resets. No token support yet.
 - Open issues are read from the first API page (100, plus a second
-  page if pull requests crowd out the enemies) and recent commits
+  page — per the API's Link header — if pull requests crowd out
+  the enemies) and recent commits
   from the first page (30); only the default branch's file tree is
   read, and huge file trees come back truncated from the API —
   the dungeon is a sampled sketch of the repo, not the whole thing.
@@ -204,7 +206,9 @@ Keyboard play (board-focused arrows/WASD), visible focus outlines,
 a screen-reader board description plus a live log with position and
 remaining counts, touch buttons with hold-to-repeat, and a
 horizontal swipe. Known gaps: no full-board narration, and the
-canvas glyphs are the only visual representation.
+canvas glyphs are the only visual representation. This statement is
+based on the markup and test suite; real screen-reader, touch-device,
+and print verification has not been done yet and is not claimed.
 
 ## Roadmap
 

@@ -7,7 +7,8 @@ import vm from "node:vm";
 
 const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
 const coreSrc = html.match(/<script id="core">([\s\S]*?)<\/script>/)[1];
-const sandbox = { URL, URLSearchParams, module: { exports: {} } };
+const sandbox = { URL, URLSearchParams, AbortController,
+                  module: { exports: {} } };
 vm.runInNewContext(coreSrc, sandbox);
 const Core = sandbox.module.exports;
 const plain = v => JSON.parse(JSON.stringify(v)); // vm-realm objects -> plain
@@ -520,8 +521,11 @@ test("malformed API shapes degrade instead of throwing or phantom data", async (
     issues: [{number:1, title:"x\u202ey", labels:[]}], commits: 0 });
   assert.equal(s.artifacts[0].path, "a.js");
   assert.equal(s.enemies[0].title, "xy");
+  // retryAfter: 0 alone does not prove a secondary rate limit.
   assert.match(Core.describeLoadError(
-    { status: 403, retryAfter: 0 }, "o", "r"), /rate limit/);
+    { status: 403, retryAfter: 0 }, "o", "r"), /throttling/);
+  assert.doesNotMatch(Core.describeLoadError(
+    { status: 403, retryAfter: 0 }, "o", "r"), /secondary/);
 });
 
 test("shareUrl never leaks embedded credentials", () => {
@@ -623,7 +627,7 @@ test("reserved github.com sections and duplicate loads are rejected", () => {
 test("page wires abort, restart-cancel, share race and multi-touch guards", () => {
   assert.match(html, /cancelPendingLoad\(\)/);
   assert.match(html, /loadAbort\.abort\(\)/);
-  assert.match(html, /fetchJson\(url, ctrl\.signal\)/);
+  assert.match(html, /AbortSignal\.any\(\[ctrl\.signal, innerSignal\]\)/);
   assert.match(html, /seq === shareSeq/);
   assert.match(html, /activePointer !== null\) return/);
   assert.match(html, /property="og:image"/);
@@ -957,7 +961,7 @@ test("label negation bounded set and plural bugs", () => {
   assert.equal(Core.enemyHp({labels:["bugs"]}), 3);
   assert.equal(Core.enemyHp({labels:["type:bugs"]}), 3);
   assert.equal(Core.enemyHp({labels:[...Array(50).fill("x"),"bug"]}), 3);
-  assert.match(html, /aria-describedby="repo-hint"/);
+  assert.match(html, /aria-describedby="repo-hint status"/);
 });
 
 test("malformed API arrays unknown, closed excluded, sha deduped", async () => {
@@ -1134,4 +1138,152 @@ test("sampled quest, empty repo, decoupled degradation", async () => {
     /requires SAML/);
   assert.equal(Core.enemyHp({labels:["formerly cybersecurity"]}), 2);
   assert.equal(Core.enemyHp({labels:["ex-cybersecurity"]}), 2);
+});
+
+test("branch 404 HEAD fallback, ghost/empty meta, Link page, clause negation", async () => {
+  const fj = async url => {
+    if (url.includes("/git/trees/gone")) throw httpError(404);
+    if (url.includes("/git/trees/HEAD"))
+      return {tree:[{type:"blob",path:"a.js"}]};
+    if (url.includes("/issues")) return [];
+    if (url.includes("/commits")) return [{sha:"abc1234"}];
+    return {default_branch:"gone", full_name:"a/b"};
+  };
+  const r = await Core.loadRepoData("a","b",fj);
+  assert.deepEqual(plain(r.data.files), ["a.js"]);
+  assert.match(r.notes.join(" "), /built from HEAD/);
+  // Both branch and HEAD 404 (repo meta loaded): no-branch, not not-found.
+  const fj2 = async url => {
+    if (url.includes("/git/trees/")) throw httpError(404);
+    if (url.includes("/issues")) return [];
+    if (url.includes("/commits")) return [{sha:"abc1234"}];
+    return {default_branch:"gone", full_name:"a/b", size:5};
+  };
+  await assert.rejects(Core.loadRepoData("a","b",fj2),
+    err => err.kind === "no-branch");
+  assert.match(Core.describeLoadError({kind:"no-branch"},"a","b"),
+    /no readable default branch/);
+  assert.equal(Core.isRetryableLoad({kind:"no-branch"}), false);
+  // Tree failure aborts the optional calls (signal reaches fetcher).
+  let aborted = false;
+  const fj3 = (url, signal) => {
+    if (url.includes("/git/trees/")) return Promise.reject(httpError(500));
+    if (url.includes("/issues") || url.includes("/commits"))
+      return new Promise((_, reject) => {
+        if (signal) signal.addEventListener("abort", () => {
+          aborted = true; reject(new Error("aborted")); });
+      });
+    return Promise.resolve({default_branch:"main"});
+  };
+  await assert.rejects(Core.loadRepoData("a","b",fj3));
+  assert.equal(aborted, true);
+  // Malformed-only tree is a retryable bad response, not empty.
+  const fj4 = async url => url.includes("/git/trees/")
+    ? {tree:[{type:"blob",path:42}]}
+    : url.includes("/issues") ? []
+    : url.includes("/commits") ? [{sha:"abc1234"}]
+    : {default_branch:"main"};
+  await assert.rejects(Core.loadRepoData("a","b",fj4),
+    err => err.kind === "bad-response");
+  assert.equal(Core.isRetryableLoad({kind:"bad-response"}), true);
+  // Ghost issue (blank title/label) and empty meta are not confident.
+  const base = (issues, meta) => async url =>
+    url.includes("/git/trees/") ? {tree:[{type:"blob",path:"a.js"}]}
+    : url.includes("/issues") ? issues(url)
+    : url.includes("/commits") ? [{sha:"abc1234"}] : meta;
+  for (const ghost of [
+      {number:1,state:"open",title:"  ",labels:[]},
+      {number:1,state:"open",title:"x",labels:[""]},
+      {number:1,state:"open",title:"x",labels:[{name:" "}]}]) {
+    const g = await Core.loadRepoData("a","b",
+      base(() => [ghost], {default_branch:"main"}));
+    assert.equal(g.data.issuesKnown, false, JSON.stringify(ghost));
+  }
+  const emptyMeta = await Core.loadRepoData("a","b",
+    base(() => [], {}));
+  assert.equal(emptyMeta.data.metaKnown, false);
+  assert.match(emptyMeta.notes.join(" "), /metadata could not be read/);
+  assert.equal(Core.buildWorld(emptyMeta.data).metaKnown, false);
+  // Page-2 padded closed with bad fields: excluded, still confident;
+  // page-2 blank title: same note wording as page 1.
+  const prs = Array.from({length:100},(_,i)=>({number:1000+i,
+    state:"open",title:"PR",labels:[],pull_request:{}}));
+  const p2closed = await Core.loadRepoData("a","b", base(url =>
+    url.includes("page=2")
+      ? [{number:1,state:" closed ",title:"",labels:"bad"},
+         {number:2,state:"open",title:"real",labels:[]}] : prs,
+    {default_branch:"main"}));
+  assert.deepEqual(plain(p2closed.data.issues.map(i=>i.number)), [2]);
+  assert.equal(p2closed.data.issuesKnown, true);
+  const p2ghost = await Core.loadRepoData("a","b", base(url =>
+    url.includes("page=2")
+      ? [{number:1,state:"open",title:" ",labels:[]}] : prs,
+    {default_branch:"main"}));
+  assert.equal(p2ghost.data.issuesKnown, false);
+  assert.match(p2ghost.notes.join(" "), /enemy strength may be understated/);
+  // Link header outranks length: short page with rel=next fetches page 2;
+  // full page with no next does not.
+  const short = [{number:1,state:"open",title:"x",labels:[]}];
+  Object.defineProperty(short, "linkNext", {value:true});
+  const linked = await Core.loadRepoData("a","b", base(url =>
+    url.includes("page=2")
+      ? [{number:2,state:"open",title:"y",labels:[]}] : short,
+    {default_branch:"main"}));
+  assert.deepEqual(plain(linked.data.issues.map(i=>i.number)), [1,2]);
+  const full = Array.from({length:100},(_,i)=>({number:i+1,
+    state:"open",title:"t",labels:[]}));
+  Object.defineProperty(full, "linkNext", {value:false});
+  let page2Fetched = false;
+  const unlinked = await Core.loadRepoData("a","b", base(url => {
+    if (url.includes("page=2")) page2Fetched = true;
+    return full; }, {default_branch:"main"}));
+  assert.equal(page2Fetched, false);
+  assert.equal(unlinked.data.questSampled, true);  // 100 > 8 enemies
+  // Clause-wise throttle, primary message without headers, retryAfter 0.
+  assert.match(Core.describeLoadError({status:403,
+    apiMessage:"Not abuse detection. Secondary rate limit exceeded"},
+    "a","b"), /throttling/);
+  assert.doesNotMatch(Core.describeLoadError({status:403,
+    apiMessage:"Not abuse detection, not a secondary rate limit"},
+    "a","b"), /throttling/);
+  assert.match(Core.describeLoadError({status:403,
+    apiMessage:"API rate limit exceeded for 1.2.3.4"},"a","b"),
+    /anonymous rate limit is used up.*Try again shortly/);
+  assert.doesNotMatch(Core.describeLoadError({status:403,retryAfter:0},
+    "a","b"), /secondary/);
+  for (const m of ["Not protected by SAML enforcement",
+                   "Access does not require SAML authorization",
+                   "SAML-free access", "SAML is not configured",
+                   "Access without SAML authorization"])
+    assert.doesNotMatch(Core.describeLoadError(
+      {status:403,apiMessage:m},"a","b"), /requires SAML/, m);
+  for (const l of ["not cyber-security","cybersecurity: none",
+                   "cyber-security: low","cybersecurity formerly",
+                   "formerly cyber-security"])
+    assert.equal(Core.enemyHp({labels:[l]}), 2, l);
+  assert.equal(Core.enemyHp({labels:["cyber-security"]}), 3);
+  // Page wiring: empty rate header, Link parsing, alias LRU pair.
+  assert.match(html, /Number\(""\)===0 lies/);
+  assert.match(html, /rel="next"/);
+  assert.match(html, /Refresh the alias twin too/);
+  assert.match(html, /drop oldest pair first/);
+  assert.match(html, /AbortSignal\.any/);
+  // Blank-path blobs are not artifacts; cyber needs word boundaries;
+  // comma clauses and negative retryAfter still diagnose honestly.
+  const blank = await Core.loadRepoData("a","b", async url =>
+    url.includes("/git/trees/")
+      ? {tree:[{type:"blob",path:"   "},{type:"blob",path:"a.js"}]}
+      : url.includes("/issues") ? []
+      : url.includes("/commits") ? [{sha:"abc1234"}]
+      : {default_branch:"main"});
+  assert.deepEqual(plain(blank.data.files), ["a.js"]);
+  for (const l of ["anticybersecurity","cybersecurityx","xcyber-security"])
+    assert.equal(Core.enemyHp({labels:[l]}), 2, l);
+  assert.match(Core.describeLoadError({status:403,
+    apiMessage:"Not a secondary rate limit, abuse detection triggered"},
+    "a","b"), /abuse detection\)/);
+  assert.match(Core.describeLoadError({status:403,retryAfter:-5},
+    "a","b"), /throttling.*Try again shortly/);
+  assert.match(html, /aria-describedby="repo-hint status"/);
+  assert.match(html, /!ra\.trim\(\)/);
 });
