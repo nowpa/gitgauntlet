@@ -12,7 +12,12 @@ One HTML file. No build step, no account, no dependencies.
 **▶ Play now: https://nowpa.github.io/gitgauntlet/** — or share a
 dungeon directly: https://nowpa.github.io/gitgauntlet/?repo=torvalds%2Flinux
 
-![The built-in demo dungeon: @ is you, ◆ are file artifacts, ✕ are open issues, ▦ is the locked exit](docs/demo.png)
+![Rendered illustration of the built-in demo dungeon: @ is you, ◆ are file artifacts, ✕ are open issues, ▦ is the locked exit](docs/demo.png)
+
+*Rendered illustration of the demo dungeon, not a browser
+screenshot; the HUD is simplified (the real page also shows the
+repo form, direction buttons, and log, and the exit glyph changes
+▦ → ▣ when it opens).*
 
 ## Play in 10 seconds
 
@@ -117,16 +122,18 @@ Honest list, not fine print:
 
 | | GitGauntlet | [gh-dungeons](https://github.com/leereilly/gh-dungeons) | Browser hackathon builds (e.g. [GitDungeon](https://devpost.com/software/gitdungeon), [Merge & Monsters](https://devpost.com/software/merge-monsters)) |
 |---|---|---|---|
-| Play it | One HTML file, no install, no account, no key | GitHub CLI extension, local clone | Hosted page |
+| Play it | One HTML file, no install, no account, no key | GitHub CLI extension, local clone | Devpost project pages; GitDungeon says 100% client-side, no backend or API keys (a live hosted page was not verified here) |
 | Dungeon from | Public repo's files (artifacts) + open issues (enemies) + commit count (attack) | Local repo, HEAD SHA seed, 5 BSP floors, fog of war, optional permadeath | Commits/issues; GitDungeon adds risk scoring, sound, reports |
 | Private repos | No (demo fallback) | Yes (local) | Varies |
 | Depth | 1 floor, 20×15, text glyphs, no sound/save | Deeper roguelike | Deeper presentation |
 | Share link | `?repo=owner/repo`, deterministic layout | No | Varies |
 | Winnable | Guaranteed by construction (layout + combat math, test-swept) | Roguelike rules | Varies |
 
-GitGauntlet's niche is the zero-install share link: send someone a
-URL and they are fighting your repo's issues in seconds. If you want
-a deep roguelike, gh-dungeons is the bigger game.
+GitGauntlet's niche is the combination: one HTML file, a
+deterministic `?repo=` share link, files-plus-issues mapping, and a
+dungeon guaranteed winnable by construction. GitDungeon is also
+client-side with no key and goes deeper on commit forensics, sound,
+and reports; gh-dungeons is the bigger roguelike.
 
 ## Roadmap
 

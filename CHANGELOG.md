@@ -1,6 +1,8 @@
 # Changelog
 
-## 0.1.1 - 2026-12-25
+## Unreleased
+
+Planned as 0.1.1; not yet tagged or released.
 
 - Keyboard and focus: arrow/WASD movement now acts only while the
   board is focused, so arrows scroll the page normally everywhere
@@ -14,16 +16,17 @@
 - Touch: direction buttons repeat while held, and a horizontal
   swipe on the board moves sideways (vertical swipes still scroll
   the page). Tests: 36.
-- Repository infrastructure: code of conduct and support guide,
-  CodeQL, immutable releases, protected release tags, selected
-  GitHub-owned actions with full-SHA pinning required, and CI that
-  runs once per pull request instead of duplicating push and
-  pull-request runs.
 
 ## 0.1.0 - 2026-12-25
 
 First release. Play online at https://nowpa.github.io/gitgauntlet/
 or open the single `index.html` locally.
+
+- Repository infrastructure: code of conduct and support guide,
+  CodeQL, immutable releases, protected release tags, selected
+  GitHub-owned actions with full-SHA pinning required, and CI that
+  runs once per pull request instead of duplicating push and
+  pull-request runs.
 
 - Accessibility: the board's screen-reader label now describes your
   position, neighbouring tiles, and what is left; walls meet 3:1
