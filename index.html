@@ -159,7 +159,7 @@ const GitGauntletCore = (() => {
     // A pasted GitGauntlet share link names its repo in ?repo=, which
     // outranks the hosting path (nowpa/gitgauntlet itself).
     const queryAt = s.indexOf("?");
-    if (queryAt > 0 && /(?:^|[?&])repo=/i.test(s.slice(queryAt))
+    if (queryAt > 0 && /[?&#;]repo(?:=|;|&|#|$)/i.test(s.slice(queryAt))
         && !/github\.com\//i.test(s.slice(0, queryAt))) {
       const st = repoParamState(s.slice(queryAt).split("#")[0]);
       if (st.kind === "ok") return st.repo;
@@ -576,7 +576,9 @@ const GitGauntletCore = (() => {
     if (nx === s.exit.x && ny === s.exit.y && !questDone(s)) {
       s.message = "The exit is locked: " +
         s.artifacts.filter(a => !a.taken).length + " artifact(s) and " +
-        s.enemies.filter(e => e.alive).length + " open issue(s) remain" +
+        (s.issuesKnown === false ? "an unknown number of"
+          : s.enemies.filter(e => e.alive).length) +
+        " open issue(s) remain" +
         " at column " + (s.player.x + 1) + ", row " + (s.player.y + 1) + ".";
       return s;
     }
