@@ -16,6 +16,10 @@ Planned as 0.1.1; not yet tagged or released.
   **Cancel load** appears while a dungeon is loading.
 
 ### Fixed
+- Permanent load failures no longer hijack Reload; broken share
+  links pasted back are rejected instead of loading the hosting
+  repo; degraded loads show unknown issue/commit counts instead
+  of fake zeroes.
 - Sampling now includes both ends of a huge file/issue list
   (the selected subset changes versus earlier builds).
 - Reload retries the repo whose load failed or was cancelled,

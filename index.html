@@ -503,6 +503,8 @@ const GitGauntletCore = (() => {
       name: data.name || "demo", width: WIDTH, height: HEIGHT,
       walls: [...walls], player: { ...start }, exit, artifacts, enemies,
       hearts, maxHearts: hearts, xp: 0, commits, attack,
+      issuesKnown: data.issuesKnown !== false,
+      commitsKnown: data.commitsKnown !== false,
       status: "playing", message: "Collect every artifact, close every issue, then reach the exit.",
     };
   }
@@ -531,7 +533,8 @@ const GitGauntletCore = (() => {
       " of " + s.width + " by " + s.height + ". North: " + at(p.x, p.y - 1) +
       ". East: " + at(p.x + 1, p.y) + ". South: " + at(p.x, p.y + 1) +
       ". West: " + at(p.x - 1, p.y) + ". Hearts " + s.hearts +
-      ". Artifacts left " + left + ", issues left " + foes +
+      ". Artifacts left " + left + ", issues left " +
+      (s.issuesKnown === false ? "unknown (issues did not load)" : foes) +
       ". Exit at column " + (s.exit.x + 1) + ", row " + (s.exit.y + 1) +
       (questDone(s) ? " (open)." : " (locked until the quest is done).") +
       " Move with arrow keys or W A S D.";
@@ -753,7 +756,8 @@ const GitGauntletCore = (() => {
     else
       notes.push("Recent commits could not be loaded, so attack power is at its base."
         + rateLimitWhen(commits.err));
-    if (files.length > MAX_FILES || issueList.length > MAX_ENEMIES)
+    if ((files.length > MAX_FILES || issueList.length > MAX_ENEMIES)
+        && issueList.length)
       notes.push("Quest sampled: " + Math.min(files.length, MAX_FILES) +
         " of at least " + blobPaths.length + " fetched files and " +
         Math.min(issueList.length, MAX_ENEMIES) + " of at least " +
@@ -767,7 +771,11 @@ const GitGauntletCore = (() => {
                          ? i.labels.slice(0, 50).map(l =>
                              l && typeof l === "object" ? { name: l.name } : l)
                          : i.labels })),
-                     commits: commitCount }, notes, canonical };
+                     commits: commitCount,
+                     issuesKnown: (issues.ok && Array.isArray(issues.value))
+                       || (issues.err && issues.err.status === 410),
+                     commitsKnown: commits.ok && Array.isArray(commits.value),
+                   }, notes, canonical };
   }
 
   /* Turn a load failure into something a stranger can act on, instead of
@@ -878,8 +886,10 @@ function setStatus(text, isError) {
 }
 function draw() {
   if (!state) return;
-  const ctx = $("game").getContext && $("game").getContext("2d");
-  if (!ctx) { $("log").textContent = Core.boardDescription(state); return; }
+  let ctx = null;
+  try { ctx = $("game").getContext && $("game").getContext("2d"); }
+  catch { ctx = null; }
+  if (ctx) {
   const tw = $("game").width / state.width, th = $("game").height / state.height;
   ctx.fillStyle = "#010409"; ctx.fillRect(0, 0, $("game").width, $("game").height);
   ctx.fillStyle = "#57606a";  // ≥3:1 against the board background
@@ -894,14 +904,18 @@ function draw() {
   for (const a of state.artifacts) if (!a.taken) glyph(a.x, a.y, "◆", "#d29922");
   for (const e of state.enemies) if (e.alive) glyph(e.x, e.y, "✕", "#f85149");
   glyph(state.player.x, state.player.y, "@", "#3fb950");
+  }
   const got = state.artifacts.filter(a => a.taken).length;
   const closed = state.enemies.filter(e => !e.alive).length;
   $("hud").innerHTML = "";
   const bits = [
     ["Repo", state.name], ["Hearts", Core.heartsLabel(state.hearts)],
-    ["XP", state.xp], ["Attack", state.attack + " (from " + state.commits + " recent commits)"],
+    ["XP", state.xp],
+    ["Attack", state.attack + (state.commitsKnown === false
+      ? " (recent commits unknown)" : " (from " + state.commits + " recent commits)")],
     ["Artifacts", got + "/" + state.artifacts.length],
-    ["Issues closed", closed + "/" + state.enemies.length],
+    ["Issues closed", state.issuesKnown === false
+      ? "unknown (not loaded)" : closed + "/" + state.enemies.length],
   ];
   for (const [k, v] of bits) {
     const span = document.createElement("span");
@@ -913,7 +927,8 @@ function draw() {
   const leftE = state.enemies.filter(e => e.alive).length;
   const logText = state.message + " Hearts " + state.hearts +
                   ". Artifacts left " + leftA +
-                  ", issues left " + leftE + ".";
+                  ", issues left " + (state.issuesKnown === false
+                    ? "unknown (not loaded)" : leftE) + ".";
   if ($("log").textContent !== logText) {
     draw.logGen = (draw.logGen || 0) + 1;
     $("log").textContent = logText; draw.announceRepeat = false;
