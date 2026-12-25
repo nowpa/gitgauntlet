@@ -2,10 +2,16 @@
 
 ## Supported versions
 
-Only the latest release is supported.
+Only the latest release is supported. The GitHub Pages build
+tracks `main` and may be ahead of that release; reports against it
+are welcome but it is not a supported release.
 
-GitGauntlet is zero-dependency. It runs entirely in your browser and only reads the public GitHub REST API; the only data it sends to GitHub is the owner/repo you type
-(to api.github.com); it needs no token. A crafted input that
+GitGauntlet is zero-dependency. It runs entirely in your browser and only reads the public GitHub REST API; the data it sends to GitHub is the owner/repo you type and the
+repo's default-branch name (in api.github.com request URLs), plus
+the usual IP address and browser headers any web request carries;
+it needs no token. A share link you copy contains the owner/repo
+in its URL — that is the point of the link, and embedded page-URL
+credentials are stripped from it. A crafted input that
 crashes it, hangs it, or injects markup/script into its output is a
 security bug, not just a bug.
 

@@ -2,7 +2,10 @@
 
 [![CI](https://github.com/nowpa/gitgauntlet/actions/workflows/ci.yml/badge.svg)](https://github.com/nowpa/gitgauntlet/actions/workflows/ci.yml)
 
-**Turn any public GitHub repository into a playable dungeon.**
+**Turn a public GitHub repository into a playable dungeon.**
+
+(Empty, private, submodule-only, or too-large-to-map repos fall
+back to the built-in demo, with the status line saying why.)
 
 Enter `owner/repo` and GitGauntlet builds a dungeon from the real repo:
 files become artifacts to recover (sampled to at most 12), open issues
@@ -35,7 +38,7 @@ open index.html        # macOS; Linux: xdg-open index.html, Windows: start index
                        # or: python3 -m http.server, then visit localhost:8000
 ```
 
-A built-in demo repo loads immediately. Type any public repo
+A built-in demo repo loads immediately. Type a public repo
 (e.g. `torvalds/linux`) — or paste a GitHub URL for it, including an
 issue, file, or pull-request page inside the repo — and press
 **Enter dungeon**.
@@ -54,7 +57,9 @@ issue, file, or pull-request page inside the repo — and press
   walls; if the repo has grown or shrunk a lot since, a wall or two
   may be carved differently so everything still fits, and the
   artifacts and enemies always reflect the repo as it is when the
-  link is opened.
+  link is opened. If the repo was renamed, the canonical new name
+  is used — which reseeds the layout, so a pre-rename link opens
+  the same repo but not the identical walls.
 
 ## How it works
 
@@ -84,7 +89,7 @@ The game logic is a pure, DOM-free core inside `index.html`;
 the test suite extracts and runs it directly:
 
 ```bash
-node --test
+node --test   # Node 20 or 22
 ```
 
 ## Known limitations
@@ -94,7 +99,8 @@ Honest list, not fine print:
 - Public repos only, read unauthenticated from your browser: GitHub's
   60-requests/hour anonymous rate limit applies (each dungeon costs
   4 requests, 5 when a second issues page is needed — so about
-  12–15 dungeons an hour), and private repos fall back to the demo. The status
+  12–15 dungeons an hour; failed and partial requests count too),
+  and private repos fall back to the demo. The status
   line shows when the limit resets. No token support yet.
 - Open issues are read from the first API page (100, plus a second
   page if pull requests crowd out the enemies) and recent commits
@@ -105,7 +111,8 @@ Honest list, not fine print:
 - Attack power is just "the default branch's latest 30 valid commits fill
   the first API page, so you hit for 2 instead of 1" — it does not
   check how recent those commits actually are. Files are sampled
-  evenly from the sorted tree and issues evenly from the fetched page(s),
+  evenly from the sorted tree (huge trees are stride-sampled first)
+  and issues evenly from the fetched page(s),
   not "the newest 8".
 - Hearts scale up on issue-heavy repos so no dungeon is
   mathematically unwinnable — the flip side is that combat has no
@@ -129,7 +136,8 @@ Honest list, not fine print:
   close it (before that, the board label gives its number and HP),
   and XP is a score, not a progression system.
   A 2022-or-newer browser is required (roughly Safari 15.4+,
-  Chrome 93+, Firefox 105+); the anonymous rate limit is per IP,
+  Chrome 93+, Firefox 105+, estimated from the features used and
+  not tested on old browsers); the anonymous rate limit is per IP,
   so shared networks (office/school NAT) exhaust it faster.
 
 ## How it compares
@@ -139,12 +147,18 @@ Honest list, not fine print:
 
 | | GitGauntlet | [gh-dungeons](https://github.com/leereilly/gh-dungeons) | Browser hackathon builds (e.g. [GitDungeon](https://devpost.com/software/gitdungeon), [Merge & Monsters](https://devpost.com/software/merge-monsters)) |
 |---|---|---|---|
-| Play it | One HTML file, no install, no account, no key | `gh extension install leereilly/gh-dungeons`, local clone | Devpost project pages; GitDungeon says 100% client-side, no backend or API keys (a live hosted page was not verified here) |
-| Dungeon from | Public repo's files (artifacts) + open issues (enemies) + commit count (attack) | Local repo; seed from repo identity, HEAD commit, and source-file hashes; 5 BSP floors, fog of war, optional permadeath | GitDungeon: commit history with risk scoring. Merge & Monsters: commits/PRs for XP, open issues as monsters |
+| Play it | One HTML file, no install, no account, no key | `gh extension install leereilly/gh-dungeons`, runs in a local clone | Devpost project pages; GitDungeon says 100% client-side, no backend or API keys (a live hosted page was not verified here) |
+| Dungeon from | Public repo's files (artifacts) + open issues (enemies) + commit count (attack) | Local repo; seed from repo identity, HEAD commit, and source-file hashes; 5 BSP floors, fog of war, optional permadeath | GitDungeon: commit history (or pasted local `git log`) with risk scoring. Merge & Monsters: commits and merged PRs for XP, open issues as monsters |
 | Private repos | No (demo fallback) | Yes (local) | Not checked |
 | Depth | 1 floor, 20×15, text glyphs, no sound/save | Deeper roguelike | Deeper presentation; GitDungeon adds click-to-walk BFS pathfinding, a D-pad, sound, and report export |
 | Share link | `?repo=owner/repo`, layout seeded by repo name (same artifact/enemy counts, same walls) | No | Not checked |
 | Winnable | Guaranteed by construction (layout + combat math, test-swept) | Roguelike rules | Not checked |
+
+Also in this space: [Codebase Dungeon](https://github.com/aimadetools/codebase-dungeon)
+(aimadetools; per its dev.to write-up) has an AI model read the source and turn real bugs
+into a text adventure with a code-review report — deeper analysis,
+but it is built on an AI model reading the source, where
+GitGauntlet is one dependency-free file with no model or key.
 
 GitGauntlet's niche is the combination: one HTML file, a
 repo-name-seeded `?repo=` share link, files-plus-issues mapping, and a
@@ -166,3 +180,4 @@ support: [SUPPORT.md](SUPPORT.md); code of conduct:
 [SECURITY.md](SECURITY.md); changes: [CHANGELOG.md](CHANGELOG.md).
 
 GitGauntlet is not affiliated with GitHub, Git, or Atari's Gauntlet.
+More by [nowpa](https://github.com/nowpa).

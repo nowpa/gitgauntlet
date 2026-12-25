@@ -6,7 +6,8 @@ nothing to install.
 ## Run the tests
 
 ```bash
-node --test
+node --test   # Node 20 or 22 (the CI matrix); seed sweeps can
+              # take a minute or two on a slow machine
 ```
 
 Every behaviour change needs a test that locks it in, and a nearby
@@ -22,7 +23,7 @@ in exactly this format (no `v`, no brackets — the release workflow
 extracts the section by this heading):
 
 ```markdown
-## 0.1.1 - 2026-12-26
+## 0.1.1 - YYYY-MM-DD
 ```
 
 Delete any "Planned as …; not yet tagged or released." line when
@@ -37,8 +38,8 @@ node --test
 
 Then push a matching `vX.Y.Z` tag. The
 release workflow re-runs the tests on the exact tagged tree,
-packages the zip and its SHA-256 checksum, attests the zip's build
-provenance, and creates the GitHub release. Do not create the
+packages the zip and its SHA-256 checksum, attests build
+provenance for both, and creates the GitHub release. Do not create the
 release by hand first.
 
 ## Bug reports

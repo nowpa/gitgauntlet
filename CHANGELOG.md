@@ -5,12 +5,26 @@
 Planned as 0.1.1; not yet tagged or released.
 
 ### Added
+- Open Graph/Twitter metadata, a favicon, and footer links to the
+  source, releases, and issue tracker.
 - Touch: direction buttons repeat while held; a horizontal swipe
   on the board moves sideways (vertical swipes still scroll).
 - The share link is shown in a selectable field when the clipboard
   is unavailable.
 
 ### Fixed
+- A broken `?repo=` share link now says so instead of silently
+  passing the demo off as the shared dungeon; renamed repos load
+  under their canonical name (with a note, and archived repos are
+  flagged); a failed load no longer destroys a dungeon in
+  progress; the demo is playable while a shared repo loads.
+- Screen-reader log announces position and what is left, without
+  repeating unchanged messages. Keyboard repeat is gated and IME
+  composition is ignored; direction buttons survive finger slide
+  and second-finger takeover; canvas swipe ignores multi-touch.
+- Oversized pastes are rejected instead of freezing the page;
+  malformed API branch names and owner/repo values cannot escape
+  the API path; bidi/control characters cannot spoof file names.
 - Arrows/WASD no longer hijack page scroll: movement acts only
   while the board is focused, a slow load no longer steals focus
   you moved while waiting, and keyboard focus is outlined.
@@ -29,7 +43,7 @@ Planned as 0.1.1; not yet tagged or released.
   Restart cancels a pending load. Ghost API objects (issues
   without a number, commits without a SHA) are ignored.
 
-Tests: 50.
+Tests: 55.
 
 ## 0.1.0 - 2026-12-25
 

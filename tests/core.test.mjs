@@ -564,7 +564,7 @@ test("partial rate-limit notes say when it resets", async () => {
   assert.match(notes.join(" "), /base\. Try again in about 2 minute/);
   assert.equal(Core.rateLimitWhen(httpError(403)), "");       // not rate limit
   assert.equal(Core.rateLimitWhen(httpError(500)), "");
-  assert.match(Core.rateLimitWhen(httpError(429, { retryAfter: 0 })), /1 minute/);
+  assert.match(Core.rateLimitWhen(httpError(429, { retryAfter: 0 })), /shortly/);
 });
 
 test("page wires focus-visible, selectable share field, long-press and swipe", () => {
@@ -719,7 +719,10 @@ test("move messages carry position; page wires key gate and pad takeover", () =>
 test("oversized paste is rejected fast; long legal URL still parses", () => {
   assert.equal(Core.parseRepoInput("x".repeat(5000)), null);
   assert.equal(Core.parseRepoInput(
-    "git clone https://github.com/a/b.git " + "--depth 1 ".repeat(500)), null);
+    "git clone https://github.com/a/b.git " + "--depth 1 ".repeat(2000)), null);
+  assert.deepEqual(plain(Core.parseRepoInput(
+    "git clone https://github.com/a/b.git " + "--depth 1 ".repeat(100))),
+    {owner:"a", repo:"b"});
   const long = "https://github.com/a/b/tree/main/" + "dir/".repeat(100) + "file.js";
   assert.deepEqual(plain(Core.parseRepoInput(long)), {owner:"a", repo:"b"});
   assert.deepEqual(plain(Core.parseRepoInput(
@@ -750,4 +753,86 @@ test("reserved sections reject, real owner community does not", () => {
   assert.equal(new Set(names).size, names.length, names.join());
   assert.ok(names.every(n => n.length > 0));
   assert.equal(w.enemies[0].title, "untitled issue");
+});
+
+test("page-2 failure degrades with a note; duplicate issues dedupe", async () => {
+  const prs = Array.from({length: 100}, (_, i) =>
+    ({ number: 1000 + i, title: "PR", labels: [], pull_request: {} }));
+  const reset = Math.floor(Date.now() / 1000) + 1800;
+  const fetchJson = async url => {
+    if (url.includes("/git/trees/")) return { tree: [{type:"blob",path:"a.js"}] };
+    if (url.includes("page=2")) throw httpError(403,
+      { rateLimitRemaining: 0, rateLimitReset: reset });
+    if (url.includes("/issues")) return prs;
+    if (url.includes("/commits")) return [{sha:"x"}];
+    return { default_branch: "main" };
+  };
+  const { notes } = await Core.loadRepoData("a", "b", fetchJson);
+  assert.match(notes.join(" "), /second page could not be loaded\. It resets around/);
+  const dup = async url => {
+    if (url.includes("/git/trees/")) return { tree: [{type:"blob",path:"a.js"}] };
+    if (url.includes("/issues")) return [
+      {number:1,title:"x",labels:[]}, {number:1,title:"x again",labels:[]}];
+    if (url.includes("/commits")) return [{sha:"x"}];
+    return { default_branch: "main" };
+  };
+  assert.equal((await Core.loadRepoData("a", "b", dup)).data.issues.length, 1);
+});
+
+test("dot-segment owner/repo and new reserved sections cannot escape", async () => {
+  const urls = [];
+  const fetchJson = async url => { urls.push(url);
+    if (url.includes("/git/trees/")) return { tree: [{type:"blob",path:"a.js"}] };
+    if (url.includes("/issues") || url.includes("/commits")) return [];
+    return { default_branch: "main" }; };
+  await Core.loadRepoData("..", "..", fetchJson);
+  assert.ok(urls[0].includes("/repos/%2E%2E/%2E%2E"), urls[0]);
+  for (const r of ["staff","auth","oauth","billing"])
+    assert.equal(Core.parseRepoInput(`https://github.com/${r}/foo`), null, r);
+  assert.match(html, /Content-Security-Policy/);
+  assert.match(html, /Your current dungeon is unchanged/);
+});
+
+test("secondary rate limit, 429 retry-0 and 451 messages are honest", () => {
+  assert.match(Core.describeLoadError(
+    httpError(403, { rateLimitRemaining: 57, retryAfter: 60 }), "a", "b"),
+    /secondary rate limit.*1 minute/);
+  assert.match(Core.describeLoadError(
+    httpError(429, { retryAfter: 0 }), "a", "b"), /Try again shortly/);
+  assert.match(Core.describeLoadError(httpError(451), "a", "b"),
+    /legal reasons \(451\)/);
+  assert.match(Core.describeLoadError(
+    httpError(403, { rateLimitRemaining: 0, retryAfter: 60 }), "a", "b"),
+    /anonymous rate limit is used up/);
+});
+
+test("clone and markdown paste forms strangers use parse", () => {
+  for (const input of [
+    "gh repo clone owner/repo mydir",
+    "git clone --quiet https://github.com/owner/repo.git",
+    "git clone -- https://github.com/owner/repo.git",
+    "git clone -q --single-branch https://github.com/owner/repo.git",
+    "[repo](https://github.com/owner/repo 'title')",
+    "[![CI](https://example.com/badge.svg)](https://github.com/owner/repo)",
+    "ｏｗｎｅｒ／ｒｅｐｏ",
+  ]) assert.deepEqual(plain(Core.parseRepoInput(input)),
+       { owner: "owner", repo: "repo" }, input);
+  assert.deepEqual(plain(Core.keyMove("z", {}, "KeyW")), [0, -1]);  // AZERTY
+  const w = Core.buildWorld({ name:"a/b", commits:0, issues:[],
+    files:["a\u200cb.js"] });
+  assert.ok(w.artifacts[0].path.includes("\u200c"));  // ZWNJ preserved
+});
+
+test("clone token forms and first-valid ?repo= parse", () => {
+  for (const input of [
+    "git clone --quiet --depth 1 https://github.com/owner/repo.git dir",
+    "git clone --depth=1 -b main -- https://github.com/owner/repo.git",
+    "gh repo clone -- owner/repo",
+    "gh repo clone owner/repo -- --depth 1",
+    "owner/repo。",
+  ]) assert.deepEqual(plain(Core.parseRepoInput(input)),
+       { owner: "owner", repo: "repo" }, input);
+  assert.deepEqual(plain(Core.repoParamState("?repo=!!!&repo=a%2Fb").repo),
+    {owner:"a", repo:"b"});
+  assert.match(Core.describeLoadError(httpError(401), "a", "b"), /authentication/);
 });
