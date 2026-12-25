@@ -5,6 +5,9 @@
 Planned as 0.1.1; not yet tagged or released.
 
 ### Added
+- Traditional Chinese README (README.zh-TW.md) and a canonical
+  .github/labels.yml (17 labels). No-referrer policy, higher
+  contrast borders/placeholder, 44px mobile buttons.
 - CITATION.cff, security.txt, accessibility statement, and
   links to sibling projects.
 - Open Graph/Twitter metadata, a favicon, and footer links to the
@@ -16,6 +19,14 @@ Planned as 0.1.1; not yet tagged or released.
   **Cancel load** appears while a dungeon is loading.
 
 ### Fixed
+- Pull-request-flooded issue pages now report unknown issue
+  counts (and are not cached); artifact display names are unique
+  even against real "(2)" filenames; "bug-free"/"anti-bug" style
+  labels no longer raise HP; a long query before `repo=` still
+  loads; share URLs only keep http/https/file schemes; CSP adds
+  `script-src-attr 'none'`; SAML 403s are diagnosed before rate
+  limits; clearing with unknown issues is labelled partial;
+  embedded share links keep their repo; Restart/demo announce.
 - Issue labels like "not a bug" / "non-critical" no longer raise
   enemy HP; oversized share-link parameters are capped; degraded
   loads (unknown issue/commit counts) are no longer cached for the
@@ -73,7 +84,7 @@ Planned as 0.1.1; not yet tagged or released.
   Restart cancels a pending load. Ghost API objects (issues
   without a number, commits without a SHA) are ignored.
 
-Tests: 56.
+Tests: 62.
 
 ## 0.1.0 - 2026-12-25
 

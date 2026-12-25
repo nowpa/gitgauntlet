@@ -7,7 +7,7 @@ import vm from "node:vm";
 
 const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
 const coreSrc = html.match(/<script id="core">([\s\S]*?)<\/script>/)[1];
-const sandbox = { URLSearchParams, module: { exports: {} } };
+const sandbox = { URL, URLSearchParams, module: { exports: {} } };
 vm.runInNewContext(coreSrc, sandbox);
 const Core = sandbox.module.exports;
 const plain = v => JSON.parse(JSON.stringify(v)); // vm-realm objects -> plain
@@ -232,7 +232,7 @@ const okRoutes = {
     { type: "blob", path: "src/main.js" } ] },
   "/issues": [ { number: 1, title: "bug", labels: [] },
                { number: 2, title: "a PR", labels: [], pull_request: {} } ],
-  "/commits": [{sha:"a"}, {sha:"b"}, {sha:"c"}],
+  "/commits": [{sha:"aaaaaaa"}, {sha:"bbbbbbb"}, {sha:"ccccccc"}],
   "api.github.com/repos/a/b": { default_branch: "main" },
 };
 
@@ -588,7 +588,7 @@ test("pull requests crowding the issues page do not zero the enemies", async () 
     if (url.includes("/issues") && url.includes("page=2"))
       return [{ number: 7, title: "real issue", labels: [] }];
     if (url.includes("/issues")) return prs;
-    if (url.includes("/commits")) return [{sha:"x"}];
+    if (url.includes("/commits")) return [{sha:"abc1234"}];
     throw new Error(url);
   };
   const { data } = await Core.loadRepoData("a", "b", fetchJson);
@@ -601,7 +601,7 @@ test("ghost API objects do not become enemies or attack power", async () => {
     if (url.includes("/git/trees/")) return { tree: [{type:"blob",path:"a.js"}] };
     if (url.includes("/issues")) return [{title:"no number"}, {number:"3"},
       {number:0}, {number:4, title:"real", labels:[]}];
-    return [{}, {sha:""}, {sha:"abc"}, null];
+    return [{}, {sha:""}, {sha:"abc1234"}, null];
   };
   const { data } = await Core.loadRepoData("a", "b", fetchJson);
   assert.deepEqual(plain(data.issues.map(i => i.number)), [4]);
@@ -676,7 +676,7 @@ test("renamed and archived repos use the canonical name with a note", async () =
       return { default_branch: "main", full_name: "fresh/name", archived: true };
     if (url.includes("/git/trees/")) return { tree: [{type:"blob",path:"a.js"}] };
     if (url.includes("/issues")) return [];
-    return [{sha:"x"}];
+    return [{sha:"abc1234"}];
   };
   const { data, notes, canonical } = await Core.loadRepoData("old", "name", fetchJson);
   assert.equal(data.name, "fresh/name");
@@ -692,7 +692,7 @@ test("PR flood past two pages and control-char filenames are honest", async () =
     if (url.endsWith("/repos/a/b")) return { default_branch: "main" };
     if (url.includes("/git/trees/")) return { tree: [{type:"blob",path:"a.js"}] };
     if (url.includes("/issues")) return prs;
-    return [{sha:"x"}];
+    return [{sha:"abc1234"}];
   };
   const { data, notes } = await Core.loadRepoData("a", "b", fetchJson);
   assert.equal(data.issues.length, 0);
@@ -722,7 +722,7 @@ test("move messages carry position; page wires key gate and pad takeover", () =>
   assert.match(html, /function hideCancel\(\)/);
   assert.match(html, /inputAtRequest/);
   assert.match(html, /History navigation in an embed/);
-  assert.match(html, /const files = sample\(blobPaths, 2000\)/);
+  assert.match(html, /const files = sample\(uniquePaths, 2000\)/);
   assert.match(Core.boardDescription(w), /Exit at column/);
   assert.equal(Core.shareUrl("https://user:p@ss@host.example/play", "a", "b"),
     "https://host.example/play?repo=a%2Fb");
@@ -750,7 +750,7 @@ test("move messages carry position; page wires key gate and pad takeover", () =>
   assert.deepEqual(plain(Core.parseRepoInput(
     "https://nowpa.github.io//gitgauntlet")), {owner:"nowpa", repo:"gitgauntlet"});
   assert.equal(Core.shareUrl("https://user:p?ss@host.example/play", "a", "b"),
-    "https://host.example/play?repo=a%2Fb");
+    "?repo=a%2Fb");  // unparseable credential shape: no base, no leak
   assert.deepEqual(plain(Core.sample([1,2,3], 1)), [1]);
   assert.match(html, /repo parameter could not be read/);
 });
@@ -806,7 +806,7 @@ test("page-2 failure degrades with a note; duplicate issues dedupe", async () =>
     if (url.includes("page=2")) throw httpError(403,
       { rateLimitRemaining: 0, rateLimitReset: reset });
     if (url.includes("/issues")) return prs;
-    if (url.includes("/commits")) return [{sha:"x"}];
+    if (url.includes("/commits")) return [{sha:"abc1234"}];
     return { default_branch: "main" };
   };
   const { notes } = await Core.loadRepoData("a", "b", fetchJson);
@@ -815,7 +815,7 @@ test("page-2 failure degrades with a note; duplicate issues dedupe", async () =>
     if (url.includes("/git/trees/")) return { tree: [{type:"blob",path:"a.js"}] };
     if (url.includes("/issues")) return [
       {number:1,title:"x",labels:[]}, {number:1,title:"x again",labels:[]}];
-    if (url.includes("/commits")) return [{sha:"x"}];
+    if (url.includes("/commits")) return [{sha:"abc1234"}];
     return { default_branch: "main" };
   };
   assert.equal((await Core.loadRepoData("a", "b", dup)).data.issues.length, 1);
@@ -898,6 +898,11 @@ test("label negation, param caps, degraded cache and a11y wiring", async () => {
   for (const l of ["not a bug", "non-critical", "no-security", "not-bug"])
     assert.equal(Core.enemyHp({ labels: [l] }), 2, l);
   assert.equal(Core.enemyHp({ labels: ["bug", "not critical"] }), 3);
+  assert.equal(Core.enemyHp({ labels: ["not a bug, real bug"] }), 3);
+  assert.match(html, /function evictCache/);
+  assert.match(html, /evictCache\(owner, repo\)/);
+  assert.equal(Core.shareUrl("https://example.com/?a=@b", "o", "r"),
+    "https://example.com/?repo=o%2Fr");
   assert.equal(Core.repoParamState("?repo=" + "a".repeat(9000)).kind, "invalid");
   assert.equal(Core.repoParamState("?" + "x=1&".repeat(3000)).kind, "none");
   assert.deepEqual(plain(Core.repoParamState(
@@ -912,4 +917,89 @@ test("label negation, param caps, degraded cache and a11y wiring", async () => {
   await assert.rejects(
     Core.loadRepoData("a".repeat(40), "b", async () => ({})),
     err => err.kind === "invalid-name");
+});
+
+test("unknown-issues clear is partial; SAML beats rate-limit guess", () => {
+  assert.match(Core.describeLoadError(
+    { status:403, rateLimitRemaining:0, apiMessage:"SAML SSO required" },
+    "a","b"), /SAML/);
+  assert.equal(Core.shareUrl("javascript:alert(1)", "o", "r"), "?repo=o%2Fr");
+  assert.match(html, /script-src-attr 'none'/);
+});
+
+test("PR flood unknown, artifact names unique, label negation+", async () => {
+  const prs = Array.from({length:100},(_,i)=>({number:1000+i,title:"PR",labels:[],pull_request:{}}));
+  const fj = async url => url.includes("/git/trees/")
+    ? {tree:[{type:"blob",path:"a.js"}]}
+    : url.includes("/issues") ? prs
+    : url.includes("/commits") ? [{sha:"abc1234"}] : {default_branch:"main"};
+  assert.equal((await Core.loadRepoData("a","b",fj)).data.issuesKnown, false);
+  const w = Core.buildWorld({name:"a/b",commits:0,issues:[],
+    files:["a\u200b","a","a (2)"]});
+  assert.equal(new Set(w.artifacts.map(a=>a.path)).size, 3);
+  for (const l of ["bug-free","anti-bug","not really a bug","no longer a bug"])
+    assert.equal(Core.enemyHp({labels:[l]}), 2, l);
+  assert.deepEqual(plain(Core.repoParamState(
+    "?pad="+"x".repeat(9000)+"&repo=a%2Fb").repo), {owner:"a",repo:"b"});
+  assert.equal(Core.shareUrl("java\tscript:alert(1)","o","r"), "?repo=o%2Fr");
+  assert.equal(Core.shareUrl("blob:https://x/1","o","r"), "?repo=o%2Fr");
+  assert.match(html, /pendingRepo \|\| currentRepo \|\| retryRepo/);
+  assert.match(html, /Dungeon restarted/);
+  assert.match(html, /clipboard timeout/);
+});
+
+test("label negation bounded set and plural bugs", () => {
+  for (const l of ["bug free","security-free","without bug","isn't a bug",
+                   "security: none","not-a-critical-bug","debug","ladybug",
+                   "insecurity","bugfix"])
+    assert.equal(Core.enemyHp({labels:[l]}), 2, l);
+  assert.equal(Core.enemyHp({labels:["bugs"]}), 3);
+  assert.equal(Core.enemyHp({labels:["type:bugs"]}), 3);
+  assert.equal(Core.enemyHp({labels:[...Array(50).fill("x"),"bug"]}), 3);
+  assert.match(html, /aria-describedby="repo-hint"/);
+});
+
+test("malformed API arrays unknown, closed excluded, sha deduped", async () => {
+  const fj = async url => url.includes("/git/trees/")
+    ? {tree:[{type:"blob",path:"a.js"}]}
+    : url.includes("/issues") ? [null,42,{number:"1"},{number:1.5}]
+    : url.includes("/commits") ? [null,42,{sha:123},{sha:""}]
+    : {default_branch:"main"};
+  const r = await Core.loadRepoData("a","b",fj);
+  assert.equal(r.data.issuesKnown, false);
+  assert.equal(r.data.commitsKnown, false);
+  const fj2 = async url => url.includes("/git/trees/")
+    ? {tree:[{type:"blob",path:"a.js"}]}
+    : url.includes("/issues") ? [{number:1,state:"closed",title:"x",labels:[]},
+                                 {number:2,title:"y",labels:[]}]
+    : url.includes("/commits") ? Array.from({length:30},()=>({sha:"abc1234"}))
+    : {default_branch:"main", disabled:"false"};
+  const r2 = await Core.loadRepoData("a","b",fj2);
+  assert.deepEqual(plain(r2.data.issues.map(i=>i.number)), [2]);
+  assert.equal(r2.data.commits, 1);
+  assert.ok(!r2.notes.join(" ").includes("disabled"));
+  assert.equal(Core.shareUrl("https://user:p/ss@host.example/play","a","b"),
+    "?repo=a%2Fb");  // password with slash: no base rather than leak
+  assert.equal(Core.shareUrl("//evil.example/play","a","b"),
+    "//evil.example/play?repo=a%2Fb");  // protocol-relative, no creds
+  assert.equal(Core.enemyHp({labels:["ＢＵＧ"]}), 3);
+  assert.equal(Core.enemyHp({labels:["formerly bug"]}), 2);
+  assert.equal(Core.enemyHp({labels:[{name:["bug"]}]}), 2);
+});
+
+test("hash share, mixed malformed, label compounds", async () => {
+  assert.deepEqual(plain(Core.parseRepoInput(
+    "https://nowpa.github.io/gitgauntlet/#repo=torvalds/linux")),
+    {owner:"torvalds",repo:"linux"});
+  assert.equal(Core.enemyHp({labels:["free of bugs"]}), 2);
+  assert.equal(Core.enemyHp({labels:["zero bugs"]}), 2);
+  assert.equal(Core.enemyHp({labels:["cybersecurity"]}), 3);
+  const fj = async url => url.includes("/git/trees/")
+    ? {tree:[{type:"blob",path:"a.js"}]}
+    : url.includes("/issues") ? [null,{number:1,title:"x",labels:[]}]
+    : url.includes("/commits") ? [null,{sha:"abc1234"}]
+    : {default_branch:"main"};
+  const r = await Core.loadRepoData("a","b",fj);
+  assert.equal(r.data.issuesKnown, false);
+  assert.equal(r.data.commitsKnown, false);
 });

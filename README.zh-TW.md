@@ -1,0 +1,19 @@
+# GitGauntlet（繁體中文）
+
+**把公開 GitHub repo 變成可玩的地城。** 輸入 `owner/repo`：
+檔案是待回收的寶物（最多 12）、open issues 是敵人（最多 8）、
+近期 commit 數是攻擊力。收集全部寶物、關閉全部 issue、從出口逃出。
+
+▶ 立即遊玩：https://nowpa.github.io/gitgauntlet/
+分享地城：https://nowpa.github.io/gitgauntlet/?repo=torvalds%2Flinux
+
+一個 HTML 檔，無 build、無帳號、無相依套件。點擊棋盤後用方向鍵/WASD
+移動；觸控可按住方向鈕或在棋盤左右滑。撞敵人攻擊，存活敵人會反擊；
+標籤含 `bug`/`security`/`critical` 的 issue 血量較高。每座地城在版面與
+戰鬥上都保證可通關。僅支援公開 repo，未登入 GitHub API 限 60 次/小時/IP
+（每座地城約 4–5 次）。完整說明、限制與競品比較見 [README.md](README.md)。
+
+本機遊玩：`git clone https://github.com/nowpa/gitgauntlet.git` 後開啟
+`index.html`；測試：`node --test`（Node 20/22）。
+授權 MIT，見 [LICENSE](LICENSE)。GitGauntlet 與 GitHub/Git/Atari 無關聯；
+AI 輔助開發；無 telemetry。

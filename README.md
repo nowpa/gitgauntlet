@@ -192,6 +192,8 @@ Built with AI assistance; every claim above is backed by the test
 suite or a linked source. No telemetry, no analytics, no tracking:
 the only network calls are to api.github.com for the repo you type.
 
+繁體中文：[README.zh-TW.md](README.zh-TW.md)
+
 More by [nowpa](https://github.com/nowpa):
 [CapOrClean](https://github.com/nowpa/cap-or-clean) ·
 [TriggerKiln](https://github.com/nowpa/triggerkiln) ·
