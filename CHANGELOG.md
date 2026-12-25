@@ -32,7 +32,10 @@ Planned as 0.1.1; not yet tagged or released.
   longer reads as zero remaining, and the session cache refreshes
   and evicts rename aliases as a pair. A complete issue list
   (all-PR first page, or a second page that finishes it) is no
-  longer mislabelled a sampled quest.
+  longer mislabelled a sampled quest. Invisible/format characters
+  are stripped consistently from labels and display text, partial
+  file/commit data is labelled in the HUD, board description, and
+  clear message, and the demo commit count matches the 30 cap.
 - Issue state whitespace/case is normalised on both issue pages
   (a padded "closed" no longer becomes an enemy), page-2 fields are
   checked as strictly as page 1, a non-object `pull_request` or a

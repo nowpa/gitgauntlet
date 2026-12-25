@@ -1312,7 +1312,7 @@ test("branch 404 HEAD fallback, ghost/empty meta, Link page, clause negation", a
   for (const l of ["not: bug","no: critical","never: bug",
                    "hardly a bug","anything but a bug"])
     assert.equal(Core.enemyHp({labels:[l]}), 2, l);
-  assert.match(html, /link !== null &&/);
+  assert.match(html, /link === null/);
   const zw = await Core.loadRepoData("a","b", base(() =>
     [{number:1,state:"open",title:"\u200b\ufeff",labels:[]}],
     {default_branch:"main"}));
@@ -1395,6 +1395,17 @@ test("branch 404 HEAD fallback, ghost/empty meta, Link page, clause negation", a
   const sparse3 = await Core.loadRepoData("a","b", base(() => [],
     {default_branch:42, full_name:"a/b"}));
   assert.equal(sparse3.data.metaKnown, false);
+  const combining = await Core.loadRepoData("a","b", base(() =>
+    [{number:1,state:"open",title:"\u0301\u0302",labels:[]}],
+    {default_branch:"main", full_name:"a/b"}));
+  assert.equal(combining.data.issuesKnown, false);
+  const sub = await Core.loadRepoData("a","b", async url =>
+    url.includes("/git/trees/")
+      ? {tree:[{type:"blob",path:"a.js"},{type:"commit",path:"sub"}]}
+      : url.includes("/issues") ? []
+      : url.includes("/commits") ? [{sha:"abc1234"}]
+      : {default_branch:"main", full_name:"a/b"});
+  assert.equal(sub.data.treeKnown, false);
   const dup = await Core.loadRepoData("a","b", async url =>
     url.includes("/git/trees/")
       ? {tree:[{type:"blob",path:"x.js"},{type:"blob",path:"x.js"}]}

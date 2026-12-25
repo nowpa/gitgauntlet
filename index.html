@@ -151,7 +151,7 @@ const GitGauntletCore = (() => {
      checks. Supplementary-plane ranges use exact surrogate pairs:
      tag+E0100-E01EF, musical 1D173-1D17A, shorthand 1BCA0-1BCA3,
      16FE4, Egyptian 13430. Visible neighbours stay. */
-  const INVISIBLE_RE = /\uDB40[\uDC00-\uDDEF]|\uD834[\uDD73-\uDD7A]|\uD82F[\uDCA0-\uDCA3]|\uD81B\uDFE4|\uD80D[\uDC30-\uDC3F]|\uD83F[\uDFFE-\uDFFF]|[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b\u200e\u200f\u2028\u2029\u202a-\u202e\u2060-\u206f\u2800\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\uffff\ufdd0-\ufdef]/g;
+  const INVISIBLE_RE = /\uDB40[\uDC00-\uDDEF]|\uD834[\uDD73-\uDD7A]|\uD82F[\uDCA0-\uDCA3]|\uD81B\uDFE4|\uD80D[\uDC30-\uDC3F]|[\uD83F\uD87F\uD8BF\uD8FF\uD93F\uD97F\uD9BF\uD9FF\uDA3F\uDA7F\uDABF\uDAFF\uDB3F\uDB7F\uDBBF][\uDFFE-\uDFFF]|[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b\u200e\u200f\u2028\u2029\u202a-\u202e\u2060-\u206f\u2800\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\uffff\ufdd0-\ufdef]/g;
   const stripInvisible = v => String(v).replace(INVISIBLE_RE, "");
 
   /* What a stranger actually pastes: "owner/repo", the repo URL, or a
@@ -567,7 +567,7 @@ const GitGauntletCore = (() => {
       const usedNames = new Set();
       artifacts = files.map(path => {
         let name = cleanText(path);
-        if (!stripInvisible(name).replace(/[\u200c\u200d\s]/g, "")) name = "(unnamed file)";
+        if (!stripInvisible(name).replace(/[\u200c\u200d\s\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]/g, "")) name = "(unnamed file)";
         if (usedNames.has(name)) {
           let n = 2;
           while (usedNames.has(name + " (" + n + ")")) n++;
@@ -581,7 +581,7 @@ const GitGauntletCore = (() => {
         return { number: iss.number,
           title: (() => { const t = cleanText(
               typeof iss.title === "string" ? iss.title : "");
-            return stripInvisible(t).replace(/[\u200c\u200d\s]/g, "") ? t
+            return stripInvisible(t).replace(/[\u200c\u200d\s\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]/g, "") ? t
               : "untitled issue"; })(),
           hp, maxHp: hp, ...take(), alive: true };
       });
@@ -699,6 +699,8 @@ const GitGauntletCore = (() => {
         " so counts may be incomplete." : "") +
       (s.treeKnown === false ? " The file list did not fully load," +
         " so this dungeon may be partial." : "") +
+      (s.commitsKnown === false ? " Recent commits did not fully" +
+        " load, so attack power may be understated." : "") +
       (s.status === "playing" ? " Move with arrow keys or W A S D." : "");
   }
 
@@ -712,7 +714,7 @@ const GitGauntletCore = (() => {
   const partialNote = s => {
     const bits = [];
     if (s.issuesKnown === false || s.metaKnown === false
-        || s.treeKnown === false)
+        || s.treeKnown === false || s.commitsKnown === false)
       bits.push("partial data — some counts may be incomplete");
     if (s.questSampled) bits.push("sampled quest");
     return bits.length ? " (" + bits.join("; ") + ")" : "";
@@ -767,11 +769,12 @@ const GitGauntletCore = (() => {
       s.status = "won"; s.xp += 50;
       s.message = "Dungeon cleared: " + s.name + " is yours" +
         ((s.issuesKnown === false || s.metaKnown === false
-          || s.treeKnown === false)
+          || s.treeKnown === false || s.commitsKnown === false)
           ? " (partial clear: " + [
               s.issuesKnown === false && "open issues",
               s.metaKnown === false && "repo metadata",
               s.treeKnown === false && "the file list",
+              s.commitsKnown === false && "recent commits",
             ].filter(Boolean).join(", ") + " did not fully load" +
             (s.questSampled ? "; sampled quest" : "") + ")"
           : s.questSampled
@@ -790,7 +793,7 @@ const GitGauntletCore = (() => {
 
   function demoData() {
     return {
-      name: "demo/gauntlet-keep", commits: 42,
+      name: "demo/gauntlet-keep", commits: 30,
       files: ["README.md", "src/main.js", "src/engine.js", "src/render.js", "src/input.js",
               "src/save.js", "tests/engine.test.js", "tests/render.test.js",
               "docs/design.md", "assets/tiles.txt", "package.json", ".github/workflows/ci.yml"],
@@ -967,7 +970,11 @@ const GitGauntletCore = (() => {
               && parseRepoInput(meta.full_name.trim()))));
     if (metaBad) notes.push("Repo metadata could not be read fully, " +
       "so counts may be incomplete.");
-    const treeBad = (tree.truncated !== undefined
+    const treeBad = tree.tree.some(t => t && t.type === "commit")
+      || tree.tree.some(t => t && t.type === "blob"
+           && typeof t.path === "string"
+           && !stripInvisible(t.path).replace(/[\u200c\u200d\s\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]/g, ""))
+      || (tree.truncated !== undefined
         && typeof tree.truncated !== "boolean")
       || tree.tree.some(t => !(t && typeof t === "object"
           && ["blob", "tree", "commit"].includes(t.type)
@@ -1022,13 +1029,13 @@ const GitGauntletCore = (() => {
       if (stateOf(i) === "closed") return false;
       return stateOf(i) !== "open" || badPr
         || typeof i.title !== "string"
-        || !stripInvisible(i.title).replace(/[\u200c\u200d\s]/g, "")
+        || !stripInvisible(i.title).replace(/[\u200c\u200d\s\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]/g, "")
         || !Array.isArray(i.labels) || i.labels.length > 100
         || i.labels.some(l => !(typeof l === "string"
-               && stripInvisible(l).replace(/[\u200c\u200d\s]/g, "")
+               && stripInvisible(l).replace(/[\u200c\u200d\s\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]/g, "")
              || (l && typeof l === "object"
                  && typeof l.name === "string"
-                 && stripInvisible(l.name).replace(/[\u200c\u200d\s]/g, ""))));
+                 && stripInvisible(l.name).replace(/[\u200c\u200d\s\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]/g, ""))));
     };
     const fieldBad = list => list.some(fieldBadOne);
     const entryBad = list => list.some(i => !(i
@@ -1494,7 +1501,10 @@ async function fetchJson(url, outerSignal) {
     try { const data = await r.json();
       if (Array.isArray(data)) {
         const link = r.headers.get("link");
-        if (link !== null && /rel\s*=/i.test(link))
+        if (link === null)
+          Object.defineProperty(data, "linkNext",
+            { enumerable: false, value: false });
+        else if (/rel\s*=/i.test(link))
           Object.defineProperty(data, "linkNext", { enumerable: false,
             value: /rel\s*=\s*["']?[^"'>]*\bnext(?=["';\s]|$)/i.test(link) });
       }
