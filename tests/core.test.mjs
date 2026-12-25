@@ -1405,7 +1405,8 @@ test("branch 404 HEAD fallback, ghost/empty meta, Link page, clause negation", a
       : url.includes("/issues") ? []
       : url.includes("/commits") ? [{sha:"abc1234"}]
       : {default_branch:"main", full_name:"a/b"});
-  assert.equal(sub.data.treeKnown, false);
+  assert.equal(sub.data.treeKnown, true);  // submodule noted, not bad
+  assert.match(sub.notes.join(" "), /Submodules are not explored/);
   const dup = await Core.loadRepoData("a","b", async url =>
     url.includes("/git/trees/")
       ? {tree:[{type:"blob",path:"x.js"},{type:"blob",path:"x.js"}]}

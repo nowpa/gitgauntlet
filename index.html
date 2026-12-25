@@ -151,7 +151,7 @@ const GitGauntletCore = (() => {
      checks. Supplementary-plane ranges use exact surrogate pairs:
      tag+E0100-E01EF, musical 1D173-1D17A, shorthand 1BCA0-1BCA3,
      16FE4, Egyptian 13430. Visible neighbours stay. */
-  const INVISIBLE_RE = /\uDB40[\uDC00-\uDDEF]|\uD834[\uDD73-\uDD7A]|\uD82F[\uDCA0-\uDCA3]|\uD81B\uDFE4|\uD80D[\uDC30-\uDC3F]|[\uD83F\uD87F\uD8BF\uD8FF\uD93F\uD97F\uD9BF\uD9FF\uDA3F\uDA7F\uDABF\uDAFF\uDB3F\uDB7F\uDBBF\uDBFF][\uDFFE-\uDFFF]|[\u0080-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b\u200e\u200f\u2028\u2029\u202a-\u202e\u2060-\u206f\u2800\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\uffff\ufdd0-\ufdef]/g;
+  const INVISIBLE_RE = /\uDB40[\uDC00-\uDFFF]|\uD834[\uDD73-\uDD7A]|\uD82F[\uDCA0-\uDCA3]|\uD81B\uDFE4|\uD80D[\uDC30-\uDC42]|[\uD83F\uD87F\uD8BF\uD8FF\uD93F\uD97F\uD9BF\uD9FF\uDA3F\uDA7F\uDABF\uDAFF\uDB3F\uDB7F\uDBBF\uDBFF][\uDFFE-\uDFFF]|[\u0080-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b\u200e\u200f\u2028\u2029\u202a-\u202e\u2060-\u206f\u2800\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufffb\ufffe\uffff\ufdd0-\ufdef]/g;
   const stripInvisible = v => String(v).replace(INVISIBLE_RE, "");
 
   /* What a stranger actually pastes: "owner/repo", the repo URL, or a
@@ -423,7 +423,7 @@ const GitGauntletCore = (() => {
         if (/^[- ]free(?:[^a-z]|$)/.test(after)) continue;
         if (/^[- ](?:formerly|disabled|removed|optional)(?:[^a-z]|$)/.test(after))
           continue;
-        if (/^\s*[:=/\-]+\s*(?:none|no|optional|formerly|disabled|removed|resolved|css|0)(?:[^a-z0-9]|$)/.test(after)
+        if (/^\s*[:=/\-]+\s*(?:none|no|false|optional|formerly|disabled|removed|resolved|css|0)(?:[^a-z0-9]|$)/.test(after)
           || (w === "bug" && /^[:=/\-]\s*fix(?:[^a-z]|$)/.test(after)))
           continue;
         if (/^\s*\((?:formerly|disabled|removed)\)/.test(after)) continue;
@@ -567,7 +567,7 @@ const GitGauntletCore = (() => {
       const usedNames = new Set();
       artifacts = files.map(path => {
         let name = cleanText(path);
-        if (!stripInvisible(name).replace(/[\u200c\u200d\s\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]/g, "")) name = "(unnamed file)";
+        if (!stripInvisible(name).replace(/[\u200c\u200d\s\u0300-\u036f\u0483-\u0489\u0591-\u05bd\u05bf\u05c1\u05c2\u05c4\u05c5\u05c7\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06dc\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]/g, "")) name = "(unnamed file)";
         if (usedNames.has(name)) {
           let n = 2;
           while (usedNames.has(name + " (" + n + ")")) n++;
@@ -581,7 +581,7 @@ const GitGauntletCore = (() => {
         return { number: iss.number,
           title: (() => { const t = cleanText(
               typeof iss.title === "string" ? iss.title : "");
-            return stripInvisible(t).replace(/[\u200c\u200d\s\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]/g, "") ? t
+            return stripInvisible(t).replace(/[\u200c\u200d\s\u0300-\u036f\u0483-\u0489\u0591-\u05bd\u05bf\u05c1\u05c2\u05c4\u05c5\u05c7\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06dc\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]/g, "") ? t
               : "untitled issue"; })(),
           hp, maxHp: hp, ...take(), alive: true };
       });
@@ -970,10 +970,9 @@ const GitGauntletCore = (() => {
               && parseRepoInput(meta.full_name.trim()))));
     if (metaBad) notes.push("Repo metadata could not be read fully, " +
       "so counts may be incomplete.");
-    const treeBad = tree.tree.some(t => t && t.type === "commit")
-      || tree.tree.some(t => t && t.type === "blob"
+    const treeBad = tree.tree.some(t => t && t.type === "blob"
            && typeof t.path === "string"
-           && !stripInvisible(t.path).replace(/[\u200c\u200d\s\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]/g, ""))
+           && !stripInvisible(t.path).replace(/[\u200c\u200d\s\u0300-\u036f\u0483-\u0489\u0591-\u05bd\u05bf\u05c1\u05c2\u05c4\u05c5\u05c7\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06dc\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]/g, ""))
       || (tree.truncated !== undefined
         && typeof tree.truncated !== "boolean")
       || tree.tree.some(t => !(t && typeof t === "object"
@@ -1017,31 +1016,40 @@ const GitGauntletCore = (() => {
        and missing state/title/labels means unknown, not confident. */
     const stateOf = i => typeof i.state === "string"
       ? i.state.trim().toLowerCase() : null;
-    const isPr = i => Boolean(i.pull_request
-      && typeof i.pull_request === "object"
-      && !Array.isArray(i.pull_request)
-      && Object.keys(i.pull_request).length > 0);
+    const isPr = i => "pull_request" in i
+      && i.pull_request !== null && i.pull_request !== undefined;
     const fieldBadOne = i => {
-      if (!(i && typeof i === "object" && !Array.isArray(i)) || isPr(i))
+      if (!(i && typeof i === "object" && !Array.isArray(i)))
         return false;
-      const badPr = "pull_request" in i && i.pull_request !== undefined
-        && i.pull_request !== null && !isPr(i);
+      const badPr = isPr(i) && !(typeof i.pull_request === "object"
+        && !Array.isArray(i.pull_request)
+        && typeof i.pull_request.url === "string");
+      if (isPr(i)) return badPr;
       if (stateOf(i) === "closed") return false;
       return stateOf(i) !== "open" || badPr
         || typeof i.title !== "string"
-        || !stripInvisible(i.title).replace(/[\u200c\u200d\s\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]/g, "")
+        || !stripInvisible(i.title).replace(/[\u200c\u200d\s\u0300-\u036f\u0483-\u0489\u0591-\u05bd\u05bf\u05c1\u05c2\u05c4\u05c5\u05c7\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06dc\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]/g, "")
         || !Array.isArray(i.labels) || i.labels.length > 100
         || i.labels.some(l => !(typeof l === "string"
-               && stripInvisible(l).replace(/[\u200c\u200d\s\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]/g, "")
+               && stripInvisible(l).replace(/[\u200c\u200d\s\u0300-\u036f\u0483-\u0489\u0591-\u05bd\u05bf\u05c1\u05c2\u05c4\u05c5\u05c7\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06dc\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]/g, "")
              || (l && typeof l === "object"
                  && typeof l.name === "string"
-                 && stripInvisible(l.name).replace(/[\u200c\u200d\s\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]/g, ""))));
+                 && stripInvisible(l.name).replace(/[\u200c\u200d\s\u0300-\u036f\u0483-\u0489\u0591-\u05bd\u05bf\u05c1\u05c2\u05c4\u05c5\u05c7\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06dc\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]/g, ""))));
     };
     const fieldBad = list => list.some(fieldBadOne);
-    const entryBad = list => list.some(i => !(i
+    const entryBad = list => {
+      const seen = new Set();
+      return list.some(i => {
+        if (i && Number.isSafeInteger(i.number) && i.number > 0) {
+          if (seen.has(i.number)) return true;
+          seen.add(i.number);
+        }
+        return !(i
       && typeof i === "object" && !Array.isArray(i)
-      && (stateOf(i) === "closed"
-          || (Number.isSafeInteger(i.number) && i.number > 0 && i.number < 1e9))));
+      && (isPr(i) || stateOf(i) === "closed"
+          || (Number.isSafeInteger(i.number) && i.number > 0 && i.number < 1e9)));
+      });
+    };
     const realIssues = list => (Array.isArray(list) ? list.slice(0, 1000) : [])
       .filter(i => i && typeof i === "object" && !Array.isArray(i)
                    && !isPr(i) && stateOf(i) !== "closed"
@@ -1125,6 +1133,9 @@ const GitGauntletCore = (() => {
         && typeof c === "object" && typeof c.sha === "string" && /^[0-9a-f]{7,64}$/i.test(c.sha))
         .map(c => c.sha.toLowerCase()));
       commitCount = Math.min(30, shas.size);
+      if (shas.size < commits.value.filter(c => c
+          && typeof c.sha === "string").length)
+        notes.push("Duplicate recent-commit entries were de-duplicated.");
       if (commits.value.some(c => !(c && typeof c === "object"
               && typeof c.sha === "string" && /^[0-9a-f]{7,64}$/i.test(c.sha)))) {
         commitsMalformed = true;
@@ -1180,6 +1191,7 @@ const GitGauntletCore = (() => {
      or check their connection. */
   function isSamlMessage(msg) {
     if (!msg || !/SAML/i.test(msg)) return false;
+    if (/required\s*:\s*false/i.test(msg)) return false;
     if (/^(?:disabled|not required|no longer protected|was removed|not)\b[^.;]*SAML/i.test(msg.trim()) && !/but[^.;]*\brequired\b/i.test(msg) && !/^not disabled\b/i.test(msg.trim())
         || /\bno SAML\b/i.test(msg)
         || /SAML[^.;]*\b(?:not|never|isn't|isnt|no longer)\b[^.;]*\b(?:required|enabled|enforced|configured)\b/i.test(msg)
@@ -1219,7 +1231,7 @@ const GitGauntletCore = (() => {
   }
   function isThrottleMessage(msg) {
     if (!msg || !/abuse|secondary/i.test(msg)) return false;
-    if (/(?:abuse detection|secondary rate limit)\s*:\s*(?:disabled|not\b)/i.test(msg))
+    if (/(?:abuse detection|secondary rate limit)\s*:\s*(?:disabled|not\b|false)/i.test(msg))
       return false;
     /* Clause-wise: "not abuse detection, but a secondary rate
        limit" still throttles; one negated clause must not kill a
@@ -1405,6 +1417,7 @@ function draw() {
       : closed + "/" + state.enemies.length],
   ];
   if (state.questSampled) bits.push(["Quest", "sampled"]);
+  if (state.metaKnown === false) bits.push(["Metadata", "partial"]);
   for (const [k, v] of bits) {
     const span = document.createElement("span");
     span.append(k + " ");
