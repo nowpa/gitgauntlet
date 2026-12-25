@@ -953,11 +953,13 @@ const GitGauntletCore = (() => {
         t => !(t && typeof t === "object"
                && ["blob", "tree", "commit"].includes(t.type)
                && typeof t.path === "string" && t.path.length));
+      const dirsOnly = tree.tree.length > 0 && !submoduleOnly
+        && !malformedOnly;
       const e = new Error(tree.truncated === true ? "truncated"
-                          : malformedOnly ? "unreadable tree"
+                          : malformedOnly || dirsOnly ? "unreadable tree"
                           : submoduleOnly ? "submodule-only" : "empty");
       e.kind = tree.truncated === true ? "too-big"
-               : malformedOnly ? "bad-response"
+               : malformedOnly || dirsOnly ? "bad-response"
                : submoduleOnly ? "submodule-only" : "empty";
       if (meta && meta.archived === true) e.archived = true;
       throw e;
@@ -1612,10 +1614,18 @@ async function loadRepo(owner, repo, focusBoard, pushHistory, bypassCache) {
   }
   try {
     const { data, notes, canonical } = await Core.loadRepoData(owner, repo,
-      (url, innerSignal) => fetchJson(url,
-        innerSignal && typeof AbortSignal !== "undefined"
-          && AbortSignal.any
-          ? AbortSignal.any([ctrl.signal, innerSignal]) : ctrl.signal));
+      (url, innerSignal) => {
+        if (!innerSignal) return fetchJson(url, ctrl.signal);
+        if (typeof AbortSignal !== "undefined" && AbortSignal.any)
+          return fetchJson(url, AbortSignal.any([ctrl.signal, innerSignal]));
+        const merged = new AbortController();
+        for (const sig of [ctrl.signal, innerSignal]) {
+          if (sig.aborted) merged.abort(sig.reason);
+          else sig.addEventListener("abort",
+            () => merged.abort(sig.reason), { once: true });
+        }
+        return fetchJson(url, merged.signal);
+      });
     if (seq !== loadSeq) return;
     pendingRepo = null; loadAbort = null;
     $("game").removeAttribute("aria-busy"); hideCancel();
@@ -1836,7 +1846,10 @@ for (const btn of document.querySelectorAll("[data-move]")) {
   padStops.push(stop);
   btn.addEventListener("pointerdown", ev => {
     if (ev.button !== undefined && ev.button !== 0) return;
-    if (activePointer !== null) return;  // second finger: no leaked timers
+    if (activePointer !== null) {
+      suppressClickUntil = Date.now() + 900;  // its click must not move
+      return;
+    }
     for (const other of padStops) if (other !== stop) other();
     activePointer = ev.pointerId;
     try { btn.setPointerCapture(ev.pointerId); } catch { /* older browser */ }
