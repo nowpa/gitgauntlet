@@ -893,3 +893,23 @@ test("reserved copilot/advisories, clone value flags, chinese quotes", () => {
   const deep = "https://github.com/owner/repo/blob/main/" + "a/".repeat(5000);
   assert.deepEqual(plain(Core.parseRepoInput(deep)), {owner:"owner", repo:"repo"});
 });
+
+test("label negation, param caps, degraded cache and a11y wiring", async () => {
+  for (const l of ["not a bug", "non-critical", "no-security", "not-bug"])
+    assert.equal(Core.enemyHp({ labels: [l] }), 2, l);
+  assert.equal(Core.enemyHp({ labels: ["bug", "not critical"] }), 3);
+  assert.equal(Core.repoParamState("?repo=" + "a".repeat(9000)).kind, "invalid");
+  assert.equal(Core.repoParamState("?" + "x=1&".repeat(3000)).kind, "none");
+  assert.deepEqual(plain(Core.repoParamState(
+    "?repo=a%2Fb&pad=" + "x".repeat(9000)).repo), {owner:"a", repo:"b"});
+  assert.equal(Core.rateLimitWhen({ status: 403, retryAfter: NaN }), "");
+  assert.match(html, /<label for="repo-input">/);
+  assert.match(html, /aria-invalid/);
+  assert.match(html, /aria-atomic="true"/);
+  assert.match(html, /Degraded loads \(unknown issue\/commit counts\) are not cached/);
+  assert.match(html, /@media \(max-width:480px\)[\s\S]*?button \{ padding:8px/);
+  assert.match(html, /<noscript><style>form/);
+  await assert.rejects(
+    Core.loadRepoData("a".repeat(40), "b", async () => ({})),
+    err => err.kind === "invalid-name");
+});

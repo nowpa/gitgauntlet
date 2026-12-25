@@ -64,13 +64,20 @@
     .hud, #log { background:#fff; color:#000; border-color:#999; }
     .hud b, h1 .g { color:#000; }
     .tagline, .legend, #status, #status.error { color:#222; }
+    canvas { background:#fff; border-color:#999; filter:invert(1); }
+    .legend b { color:#000 !important; }
   }
-  @media (max-width:480px) { .legend span { white-space:normal; } }
+  @media (max-width:480px) { .legend span { white-space:normal; }
+    main { padding:12px 10px 32px; } h1 { font-size:1.5rem; }
+    form { gap:6px; } input { flex-basis:100%; }
+    button { padding:8px 10px; font-size:.95rem; } }
+  label[for="repo-input"] { flex-basis:100%; font-weight:600; }
+  input[aria-invalid="true"] { border-color:var(--danger); outline:2px solid var(--danger); }
 </style>
 </head>
 <body>
 <main>
-<noscript><p>GitGauntlet needs JavaScript to build the dungeon.
+<noscript><style>form,.pad,#hud,#game,#log,.legend{display:none}</style><p>GitGauntlet needs JavaScript to build the dungeon.
 The source and instructions are at
 <a href="https://github.com/nowpa/gitgauntlet" target="_blank" rel="noopener">github.com/nowpa/gitgauntlet</a>.</p></noscript>
   <h1><span class="g">Git</span>Gauntlet</h1>
@@ -78,8 +85,9 @@ The source and instructions are at
      Files are artifacts, open issues are enemies, commits are your power.</p>
 
   <form id="repo-form">
-    <input id="repo-input" type="text" placeholder="owner/repo or a GitHub URL  (e.g. torvalds/linux)"
-           autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" aria-label="GitHub repository">
+    <label for="repo-input">GitHub repository</label>
+    <input id="repo-input" aria-describedby="status" type="text" placeholder="owner/repo or a GitHub URL  (e.g. torvalds/linux)"
+           autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
     <button class="primary" type="submit" id="enter-btn">Enter dungeon</button>
     <button type="button" id="demo-btn">Play demo repo</button>
     <button type="button" id="share-btn">Copy share link</button>
@@ -87,7 +95,7 @@ The source and instructions are at
     <button type="button" id="reload-btn">Reload repo</button>
     <button type="button" id="cancel-btn" hidden>Cancel load</button>
   </form>
-  <p id="status" role="status"></p>
+  <p id="status" role="status" aria-atomic="true"></p>
   <input id="share-link" type="text" readonly hidden aria-label="Share link">
 
   <div class="hud" id="hud"></div>
@@ -102,7 +110,7 @@ The source and instructions are at
     <button data-move="1,0" aria-label="Move right">→</button>
   </div>
 
-  <div id="log" aria-live="polite"></div>
+  <div id="log" aria-live="polite" aria-atomic="true"></div>
   <p class="legend">
     <span><b style="color:#3fb950">@</b> you</span>
     <span><b style="color:#d29922">◆</b> file artifact</span>
@@ -185,7 +193,7 @@ const GitGauntletCore = (() => {
         "--upload-pack", "-u", "--reference-if-able", "--server-option",
         "--bundle-uri", "--depth", "--shallow-since", "--shallow-exclude",
         "--revision"]);  // --also-filter-submodules is boolean
-      const tokens = cloneMatch[1].split(/\s+/);
+      const tokens = cloneMatch[1].split(/\s+/).slice(0, 64);
       let url = null;
       for (let i = 0; i < tokens.length; i++) {
         const tok = tokens[i];
@@ -297,10 +305,15 @@ const GitGauntletCore = (() => {
      expected) from "parameter present but unreadable" (say so).
      Tolerates ?REPO=, ";" separators, and double-encoded values. */
   function repoParamState(search) {
-    const raw = String(search || "").replace(/^\?/, "").replace(/;/g, "&");
+    // Cap attacker-controlled query size/count before parsing work.
+    // Truncate, don't reject: a legal ?repo= early in a long query
+    // (tracking params etc.) must still load.
+    const raw = String(search || "").slice(0, 8192)
+      .replace(/^\?/, "").replace(/;/g, "&");
     const values = [];
     for (const [k, v] of new URLSearchParams(raw))
-      if (k.toLowerCase() === "repo") values.push(v);
+      if (k.toLowerCase() === "repo" && values.length < 8)
+        values.push(v.slice(0, 2048));
     if (!values.length) return { kind: "none" };
     for (const value of values) {
       let repo = parseRepoInput(value), decoded = value;
@@ -339,8 +352,13 @@ const GitGauntletCore = (() => {
     const raw = issue && Array.isArray(issue.labels) ? issue.labels.slice(0, 50) : [];
     const labels = raw.map(l => String(
       typeof l === "string" ? l : (l && l.name) || "").slice(0, 100).toLowerCase());
-    const word = w => labels.some(l =>
-      new RegExp("(^|[^a-z])" + w + "([^a-z]|$)").test(l));
+    const word = w => labels.some(l => {
+      const m = new RegExp("(^|[^a-z])" + w + "([^a-z]|$)").exec(l);
+      if (!m) return false;
+      const before = l.slice(0, m.index + m[1].length);
+      return !/(?:^|[^a-z])(?:not|non|no|never)(?:[- ]a)?[- ]$/.test(before)
+        && !/(?:^|[^a-z])(?:not|non|no|never)-$/.test(before);
+    });
     return 2 + (word("bug") ? 1 : 0)
       + ((word("critical") || word("security")) ? 1 : 0);
   }
@@ -629,7 +647,8 @@ const GitGauntletCore = (() => {
      a rate-limited issues/commits call also says when to retry. */
   function rateLimitWhen(err) {
     if (!err || (err.status !== 403 && err.status !== 429)) return "";
-    if (!(err.rateLimitRemaining === 0 || err.retryAfter >= 0
+    if (!(err.rateLimitRemaining === 0
+          || (Number.isFinite(err.retryAfter) && err.retryAfter >= 0)
           || err.status === 429)) return "";
     const resetDate = err.rateLimitReset
       ? new Date(err.rateLimitReset * 1000) : null;
@@ -651,7 +670,8 @@ const GitGauntletCore = (() => {
      disabled (410), a commits hiccup, or one rate-limited call must not
      throw away a dungeon that mostly loaded — those degrade to notes. */
   async function loadRepoData(owner, repo, fetchJson) {
-    if (!/^[A-Za-z0-9](?:-?[A-Za-z0-9])*$/.test(String(owner))
+    if (String(owner).length > 39 || String(repo).length > 100
+        || !/^[A-Za-z0-9](?:-?[A-Za-z0-9])*$/.test(String(owner))
         || !/^[A-Za-z0-9._-]+$/.test(String(repo))
         || repo === "." || repo === "..") {
       const e = new Error("invalid repo name"); e.kind = "invalid-name";
@@ -718,7 +738,7 @@ const GitGauntletCore = (() => {
                  "so the dungeon was built from HEAD instead.");
     if (tree.truncated === true || blobPaths.length > files.length)
       notes.push("Huge repo: the dungeon was built from a partial file list.");
-    let issueList = [];
+    let issueList = [], issuesIncomplete = false;
     const seenIssueNumbers = new Set();
     const realIssues = list => (Array.isArray(list) ? list.slice(0, 1000) : [])
       .filter(i => i && typeof i === "object" && !Array.isArray(i)
@@ -740,10 +760,12 @@ const GitGauntletCore = (() => {
             notes.push("Pull requests fill the first two issue pages, " +
               "so some open issues may be missing from this dungeon.");
         } else if (page2.ok) {
+          issuesIncomplete = true;
           notes.push("More open issues may exist beyond the " +
             "pull-request-filled first page, but the second page " +
             "could not be read.");
         } else {
+          issuesIncomplete = true;
           notes.push("More open issues may exist beyond the " +
             "pull-request-filled first page, but the second page " +
             "could not be loaded." + rateLimitWhen(page2.err));
@@ -779,9 +801,9 @@ const GitGauntletCore = (() => {
                              l && typeof l === "object" ? { name: l.name } : l)
                          : i.labels })),
                      commits: commitCount,
-                     issuesKnown: Boolean(
+                     issuesKnown: Boolean(!issuesIncomplete && (
                        (issues.ok && Array.isArray(issues.value))
-                       || (issues.err && issues.err.status === 410)),
+                       || (issues.err && issues.err.status === 410))),
                      commitsKnown: Boolean(
                        commits.ok && Array.isArray(commits.value)),
                    }, notes, canonical };
@@ -810,7 +832,8 @@ const GitGauntletCore = (() => {
       if (err.rateLimitRemaining === 0)
         return "GitHub's anonymous rate limit is used up " +
                "(60 requests/hour per IP)." + rateLimitWhen(err);
-      if (err.retryAfter >= 0 || status === 429)
+      if ((Number.isFinite(err.retryAfter) && err.retryAfter >= 0)
+          || status === 429)
         return "GitHub is temporarily throttling requests from " +
                "this network (secondary rate limit)." + rateLimitWhen(err);
       if (err.apiMessage && /SAML/i.test(err.apiMessage))
@@ -1048,6 +1071,9 @@ const focusDescriptor = () => {
 async function loadRepo(owner, repo, focusBoard, pushHistory, bypassCache) {
   if (loadAbort) loadAbort.abort();  // superseded: stop spending requests
   const ctrl = new AbortController(); loadAbort = ctrl;
+  const deadline = setTimeout(() => ctrl.abort(), 25000);
+  ctrl.signal.addEventListener("abort", () => clearTimeout(deadline),
+                              { once: true });
   const seq = ++loadSeq;
   const focusAtRequest = focusDescriptor();
   const inputAtRequest = $("repo-input").value;
@@ -1062,8 +1088,12 @@ async function loadRepo(owner, repo, focusBoard, pushHistory, bypassCache) {
   setStatus("Loading " + owner + "/" + repo + " from GitHub…");
   shareSeq++; $("share-link").hidden = true;
   const cacheKey = (owner + "/" + repo).toLowerCase();
-  if (!bypassCache && loadCache.has(cacheKey)) {
+  if (bypassCache) loadCache.delete(cacheKey);  // no stale replay
+  if (!bypassCache && loadCache.has(cacheKey)
+      && loadCache.get(cacheKey).data.issuesKnown !== false
+      && loadCache.get(cacheKey).data.commitsKnown !== false) {
     const cached = loadCache.get(cacheKey);
+    loadCache.delete(cacheKey); loadCache.set(cacheKey, cached);  // LRU
     pendingRepo = null; loadAbort = null;
     $("game").removeAttribute("aria-busy"); hideCancel();
     $("repo-input").value = cached.shown.owner + "/" + cached.shown.repo;
@@ -1087,9 +1117,13 @@ async function loadRepo(owner, repo, focusBoard, pushHistory, bypassCache) {
     pendingRepo = null; loadAbort = null;
     $("game").removeAttribute("aria-busy"); hideCancel();
     const shown = canonical || { owner, repo };
-    loadCache.set(cacheKey, { data, notes, shown });
-    loadCache.set((shown.owner + "/" + shown.repo).toLowerCase(),
-                  { data, notes, shown });
+    // Degraded loads (unknown issue/commit counts) are not cached:
+    // a later visit must be able to heal instead of replaying gaps.
+    if (data.issuesKnown !== false && data.commitsKnown !== false) {
+      loadCache.set(cacheKey, { data, notes, shown });
+      loadCache.set((shown.owner + "/" + shown.repo).toLowerCase(),
+                    { data, notes, shown });
+    }
     while (loadCache.size > 20)  // bounded: drop oldest first
       loadCache.delete(loadCache.keys().next().value);
     lastAlias = { from: { owner, repo }, to: shown };
@@ -1130,13 +1164,16 @@ async function loadRepo(owner, repo, focusBoard, pushHistory, bypassCache) {
     safeReplaceUrl(Core.shareUrl(location.href));
   }
 }
+$("repo-input").addEventListener("input", () =>
+  $("repo-input").removeAttribute("aria-invalid"));
 $("repo-input").addEventListener("keydown", ev => {
   if (ev.isComposing && ev.key === "Enter") ev.preventDefault();
 });
 $("repo-form").addEventListener("submit", ev => {
   ev.preventDefault();
   const parsed = Core.parseRepoInput($("repo-input").value);
-  if (!parsed) { const wasPending = pendingRepo;
+  if (!parsed) { $("repo-input").setAttribute("aria-invalid", "true");
+    const wasPending = pendingRepo;
     if (pendingRepo) cancelPendingLoad();
     $("share-link").hidden = true;
     setStatus("Enter a repo as owner/repo, or paste a GitHub URL " +
@@ -1157,6 +1194,7 @@ $("repo-form").addEventListener("submit", ev => {
       "without another API call. Use Reload repo to refetch it.");
     $("game").focus({ preventScroll: true }); return;
   }
+  $("repo-input").removeAttribute("aria-invalid");
   $("repo-input").value = parsed.owner + "/" + parsed.repo;
   loadRepo(parsed.owner, parsed.repo, true, true);
 });
@@ -1192,7 +1230,9 @@ $("cancel-btn").addEventListener("click", () => {
   const was = pendingRepo;
   cancelPendingLoad();
   $("share-link").hidden = true;
-  setStatus("Load cancelled — your current dungeon is unchanged." +
+  setStatus("Load cancelled — " + (hasUserDungeon
+      ? "your current dungeon is unchanged."
+      : "you are still playing the built-in demo repo.") +
     (retryRepo && was ? " Press Reload repo to retry " +
      was.owner + "/" + was.repo + "." : ""));
   $("game").focus({ preventScroll: true });  // Cancel hides itself

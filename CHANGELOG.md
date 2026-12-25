@@ -16,6 +16,13 @@ Planned as 0.1.1; not yet tagged or released.
   **Cancel load** appears while a dungeon is loading.
 
 ### Fixed
+- Issue labels like "not a bug" / "non-critical" no longer raise
+  enemy HP; oversized share-link parameters are capped; degraded
+  loads (unknown issue/commit counts) are no longer cached for the
+  session, and a failed second issues page now reports unknown
+  counts. The repo field has a visible label and `aria-invalid`
+  on bad input; mobile controls are compact so Restart stays in
+  view; print and no-JavaScript states hide dead controls.
 - Permanent load failures no longer hijack Reload; broken share
   links pasted back are rejected instead of loading the hosting
   repo; degraded loads show unknown issue/commit counts instead
