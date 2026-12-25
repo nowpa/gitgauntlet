@@ -72,7 +72,7 @@
     .hud, #log { background:#fff; color:#000; border-color:#999; }
     .hud b, h1 .g { color:#000; }
     .tagline, .legend, #status, #status.error { color:#222; }
-    canvas { background:#fff; border-color:#999; filter:invert(1); }
+    canvas { background:#010409; border-color:#999; print-color-adjust:exact; -webkit-print-color-adjust:exact; } /* no invert: it dropped wall/enemy contrast below 3:1 */
     .legend b { color:#000 !important; }
   }
   @media (max-width:480px) { .legend span { white-space:normal; }
@@ -413,6 +413,8 @@ const GitGauntletCore = (() => {
           re.lastIndex = m.index + m[1].length + w.length; continue; }
         const after = l.slice(m.index + m[0].length - m[2].length);
         if (/^[- ]free(?:[^a-z]|$)/.test(after)) continue;
+        if (/^[- ](?:formerly|disabled|removed)(?:[^a-z]|$)/.test(after))
+          continue;
         if (/^:\s*none(?:[^a-z]|$)/.test(after)) continue;
         if (l.trim() === w + ": none") continue;
         if (/^:\s*low(?:[^a-z]|$)/.test(after)) continue;
@@ -617,10 +619,15 @@ const GitGauntletCore = (() => {
       issuesKnown: data.issuesKnown !== false,
       commitsKnown: data.commitsKnown !== false,
       metaKnown: data.metaKnown !== false,
+      treeKnown: data.treeKnown !== false,
       questSampled: data.questSampled === true
-        || (Array.isArray(data.files) && data.files.length > MAX_FILES)
-        || (Array.isArray(data.issues)
-            && data.issues.length > MAX_ENEMIES),
+        || files.length >= MAX_FILES
+           && new Set(rawFiles).size > MAX_FILES
+        || issues.length >= MAX_ENEMIES
+           && new Set((Array.isArray(data.issues) ? data.issues : [])
+                .filter(i => i && Number.isInteger(i.number)
+                        && i.number > 0).map(i => i.number)).size
+              > MAX_ENEMIES,
       status: "playing", message: "Collect every artifact, close every issue, then reach the exit.",
     };
   }
@@ -661,6 +668,8 @@ const GitGauntletCore = (() => {
         " files or issues than this dungeon shows." : "") +
       (s.metaKnown === false ? " Repo metadata did not fully load," +
         " so counts may be incomplete." : "") +
+      (s.treeKnown === false ? " The file list did not fully load," +
+        " so this dungeon may be partial." : "") +
       (s.status === "playing" ? " Move with arrow keys or W A S D." : "");
   }
 
@@ -671,6 +680,9 @@ const GitGauntletCore = (() => {
     return n > 10 ? "♥×" + n : "♥".repeat(n);
   }
 
+  const partialNote = s => (s.issuesKnown === false
+      || s.metaKnown === false || s.treeKnown === false)
+    ? " (partial data — some counts may be incomplete)" : "";
   function move(state, dx, dy) {
     if (state.status !== "playing") return state;
     if (!Number.isInteger(dx) || !Number.isInteger(dy)
@@ -687,7 +699,8 @@ const GitGauntletCore = (() => {
         enemy.alive = false; s.xp += 25; s.player = { x: nx, y: ny };
         s.message = "Closed issue #" + enemy.number + ": " + enemy.title +
           " (+25 XP) at column " + (nx + 1) + ", row " + (ny + 1) + "." +
-          (questDone(s) ? " Quest complete — head for the exit." : "");
+          (questDone(s) ? " Quest complete" + partialNote(s) +
+            " — head for the exit." : "");
       } else {
         s.hearts -= 1;
         s.message = "Issue #" + enemy.number + " fights back (" + enemy.hp +
@@ -702,7 +715,7 @@ const GitGauntletCore = (() => {
         s.artifacts.filter(a => !a.taken).length + " artifact(s) and " +
         (s.issuesKnown === false ? "an unknown number of"
           : s.enemies.filter(e => e.alive).length) +
-        " open issue(s) remain" +
+        " open issue(s) remain" + partialNote(s) +
         " at column " + (s.player.x + 1) + ", row " + (s.player.y + 1) + ".";
       return s;
     }
@@ -714,7 +727,8 @@ const GitGauntletCore = (() => {
       s.message = "Artifact recovered: " + art.path + " (+10 XP) at column " +
         (nx + 1) + ", row " + (ny + 1) + ".";
       if (got % 4 === 0 && s.hearts < s.maxHearts) { s.hearts += 1; s.message += " A clean refactor restores a heart."; }
-      if (questDone(s)) s.message += " Quest complete — head for the exit.";
+      if (questDone(s)) s.message += " Quest complete" + partialNote(s) +
+        " — head for the exit.";
     } else if (nx === s.exit.x && ny === s.exit.y) {
       s.status = "won"; s.xp += 50;
       s.message = "Dungeon cleared: " + s.name + " is yours" +
@@ -722,13 +736,16 @@ const GitGauntletCore = (() => {
           ? " (open issues did not fully load, so this clear is partial)"
           : s.metaKnown === false
             ? " (repo metadata did not fully load, so this clear is partial)"
+          : s.treeKnown === false
+            ? " (the file list did not fully load, so this clear is partial)"
           : s.questSampled
             ? " (sampled quest — the repo has more than this dungeon shows)"
             : "") +
         " at column " +
         (nx + 1) + ", row " + (ny + 1) + ". Final XP " + s.xp + ".";
     } else {
-      s.message = (questDone(s) ? "Quest complete — head for the exit."
+      s.message = (questDone(s) ? "Quest complete" + partialNote(s) +
+        " — head for the exit."
         : "Exploring " + s.name + "…") + " Column " + (s.player.x + 1) +
         ", row " + (s.player.y + 1) + ".";
     }
@@ -886,6 +903,8 @@ const GitGauntletCore = (() => {
     const metaBad = !(meta && typeof meta === "object"
       && !Array.isArray(meta) && Object.keys(meta).length > 0
       && !(typeof meta.message === "string" && meta.message)
+      && (typeof meta.default_branch === "string"
+          || typeof meta.full_name === "string")
       && (meta.full_name === undefined
           || (typeof meta.full_name === "string"
               && parseRepoInput(meta.full_name))));
@@ -895,10 +914,11 @@ const GitGauntletCore = (() => {
         && typeof tree.truncated !== "boolean")
       || tree.tree.some(t => !(t && typeof t === "object"
           && ["blob", "tree", "commit"].includes(t.type)
-          && typeof t.path === "string" && t.path.trim()))
-      || uniquePaths.length !== blobPaths.length;
+          && typeof t.path === "string" && t.path.trim()));
     if (treeBad) notes.push("Some file-list entries could not be " +
       "read, so the dungeon may be partial.");
+    if (uniquePaths.length !== blobPaths.length)
+      notes.push("Duplicate file-list entries were de-duplicated.");
     if (tree.tree.some(t => t && t.type === "commit"))
       notes.push("Submodules are not explored; only files in this " +
                  "repo itself became artifacts.");
@@ -960,7 +980,7 @@ const GitGauntletCore = (() => {
                    && Number.isInteger(i.number) && i.number > 0
                    && !seenIssueNumbers.has(i.number)
                    && seenIssueNumbers.add(i.number));
-    let fieldBadAny = false, entryBadAny = false;
+    let fieldBadAny = false, entryBadAny = false, issuesSampled = false;
     if (issues.ok && Array.isArray(issues.value)) {
       issueList = realIssues(issues.value);
       fieldBadAny = fieldBad(issues.value);
@@ -981,9 +1001,10 @@ const GitGauntletCore = (() => {
           fieldBadAny = fieldBadAny || fieldBad(page2.value);
           entryBadAny = entryBadAny || entryBad(page2.value);
           issueList = issueList.concat(realIssues(page2.value));
-          if (hasNext(page2.value) && issueList.length >= MAX_ENEMIES)
+          if (hasNext(page2.value) && issueList.length >= MAX_ENEMIES) {
+            issuesSampled = true;
             notes.push("Enemies are sampled from the first two pages " +
-              "of open issues; this repo may have more.");
+              "of open issues; this repo may have more."); }
           if (issueList.length < MAX_ENEMIES && hasNext(page2.value)) {
             issuesIncomplete = true;
             notes.push("Pull requests fill the first two issue pages, " +
@@ -999,9 +1020,11 @@ const GitGauntletCore = (() => {
             "pull-request-filled first page, but the second page " +
             "could not be loaded." + rateLimitWhen(page2.err));
         }
-      } else if (hasNext(issues.value))
+      } else if (hasNext(issues.value)) {
+        issuesSampled = true;
         notes.push("Enemies are sampled from the first page of open " +
           "issues; this repo may have more.");
+      }
       if (fieldBadAny) {
         issuesIncomplete = true;
         notes.push("Some issue fields could not be read, so enemy " +
@@ -1066,12 +1089,15 @@ const GitGauntletCore = (() => {
                      commitsKnown: Boolean(!commitsMalformed
                        && commits.ok && Array.isArray(commits.value)),
                      metaKnown: !metaBad,
+                     treeKnown: !treeBad,
+                     /* Sampled only when overflow actually hid
+                        data: a full first page of PRs with no next
+                        page, or a second page that completes the
+                        list, is complete data, not a sampled quest. */
                      questSampled: Boolean(tree.truncated === true
                        || uniquePaths.length > MAX_FILES
                        || issueList.length > MAX_ENEMIES
-                       || (issues.ok && Array.isArray(issues.value)
-                           && (issues.value.length >= 100
-                               || issues.value.linkNext === true))),
+                       || issuesSampled),
                    }, notes, canonical };
   }
 
@@ -1080,17 +1106,16 @@ const GitGauntletCore = (() => {
      or check their connection. */
   function isSamlMessage(msg) {
     if (!msg || !/SAML/i.test(msg)) return false;
+    if (/SAML[^.;]*\bnot (?:optional|disabled)\b/i.test(msg)) return true;
     if (/\bno SAML\b/i.test(msg)
         || /SAML[^.]*\b(?:not|never|isn't|isnt|aren't|arent|no longer)\b[^.]*\b(?:required|enabled|enforced|disabled)\b/i.test(msg)
         || /(?:authorization|SSO|enforcement)[^.]*\b(?:not|never|isn't|isnt|no longer)\b[^.]*\b(?:required|enabled|enforced|disabled)\b/i.test(msg)
         || /\bwithout SAML\b[^.]*\b(?:allowed|permitted)\b/i.test(msg)
         || /(?:SAML|enforcement|SSO)[^.]*\bdisabled\b/i.test(msg)
-        || /SAML[^.]*\bis not\b/i.test(msg)
         || /\bnot (?:protected|covered) by [^.]*SAML/i.test(msg)
         || /\bdoes(?:n't| not) require [^.]*SAML/i.test(msg)
         || /SAML[- ]free\b/i.test(msg)
-        || /SAML[^.]*\bnot (?:configured|set up|enabled|enforced)\b/i.test(msg)
-        || /\bwithout SAML\b/i.test(msg)) return false;
+        || /SAML[^.]*\bnot (?:configured|set up|enabled|enforced)\b/i.test(msg)) return false;
     return /SAML[^.]*\b(?:required|authorization|SSO|enforcement)\b/i.test(msg)
       || /\b(?:required|authorization|SSO|enforcement)\b[^.]*SAML/i.test(msg);
   }
@@ -1107,7 +1132,7 @@ const GitGauntletCore = (() => {
     /* Clause-wise: "not abuse detection, but a secondary rate
        limit" still throttles; one negated clause must not kill a
        positive clause elsewhere in the message. */
-    return msg.split(/[.;,]/).some(clause =>
+    return msg.split(/[.;,:]|\bbut\b|—|–/i).some(clause =>
       /abuse|secondary/i.test(clause)
       && !/\b(?:not|no|never|isn't|isnt|without)\b[^,]{0,30}\b(?:abuse|secondary)\b/i.test(clause)
       && !/\b(?:abuse|secondary)\b[^,]{0,30}\b(?:not|never)\b/i.test(clause));
@@ -1142,7 +1167,7 @@ const GitGauntletCore = (() => {
         return "GitHub's anonymous rate limit is used up " +
                "(60 requests/hour per IP)." + rateLimitWhen(err);
       if (isThrottleMessage(err.apiMessage)) {
-        const positive = err.apiMessage.split(/[.;,]/).filter(c =>
+        const positive = err.apiMessage.split(/[.;,:]|\bbut\b|—|–/i).filter(c =>
           /abuse|secondary/i.test(c)
           && !/\b(?:not|no|never|isn't|isnt|without)\b[^,]{0,30}\b(?:abuse|secondary)\b/i.test(c)
           && !/\b(?:abuse|secondary)\b[^,]{0,30}\b(?:not|never)\b/i.test(c));
@@ -1281,7 +1306,8 @@ function draw() {
     ["XP", state.xp],
     ["Attack", state.attack + (state.commitsKnown === false
       ? " (recent commits unknown)" : " (from " + state.commits + " recent commits)")],
-    ["Artifacts", got + "/" + state.artifacts.length],
+    ["Artifacts", got + "/" + state.artifacts.length
+      + (state.treeKnown === false ? " (partial file list)" : "")],
     ["Issues closed", state.issuesKnown === false
       ? "unknown (not fully loaded)"
       : closed + "/" + state.enemies.length
@@ -1438,7 +1464,8 @@ async function loadRepo(owner, repo, focusBoard, pushHistory, bypassCache) {
   if (!bypassCache && loadCache.has(cacheKey)
       && loadCache.get(cacheKey).data.issuesKnown !== false
       && loadCache.get(cacheKey).data.commitsKnown !== false
-      && loadCache.get(cacheKey).data.metaKnown !== false) {
+      && loadCache.get(cacheKey).data.metaKnown !== false
+      && loadCache.get(cacheKey).data.treeKnown !== false) {
     const cached = loadCache.get(cacheKey);
     // Refresh the alias twin too, or LRU eviction splits the pair.
     for (const k of [cacheKey,
@@ -1476,10 +1503,10 @@ async function loadRepo(owner, repo, focusBoard, pushHistory, bypassCache) {
     // Degraded loads (unknown issue/commit counts) are not cached:
     // a later visit must be able to heal instead of replaying gaps.
     if (data.issuesKnown === false || data.commitsKnown === false
-        || data.metaKnown === false)
+        || data.metaKnown === false || data.treeKnown === false)
       evictCache(shown.owner, shown.repo);
     if (data.issuesKnown !== false && data.commitsKnown !== false
-        && data.metaKnown !== false) {
+        && data.metaKnown !== false && data.treeKnown !== false) {
       loadCache.set(cacheKey, { data, notes, shown });
       loadCache.set((shown.owner + "/" + shown.repo).toLowerCase(),
                     { data, notes, shown });
@@ -1506,6 +1533,7 @@ async function loadRepo(owner, repo, focusBoard, pushHistory, bypassCache) {
   } catch (err) {
     if (seq !== loadSeq) return;  // aborted/superseded: stay silent
     pendingRepo = null; loadAbort = null;
+    $("repo-input").removeAttribute("aria-invalid");
     shareSeq++; $("share-link").hidden = true;
     const retryable = Core.isRetryableLoad(err);
     retryRepo = retryable ? { owner, repo } : null;
@@ -1544,6 +1572,7 @@ $("repo-form").addEventListener("submit", ev => {
     "for it (an issue or file page inside the repo works too)." +
     (wasPending ? " The load of " + wasPending.owner + "/" +
      wasPending.repo + " was cancelled." : ""), true); return; }
+  $("repo-input").removeAttribute("aria-invalid");
   if (Core.isDuplicateLoad(pendingRepo, parsed.owner, parsed.repo)) {
     setStatus("Already loading " + parsed.owner + "/" + parsed.repo + "…"); return;
   }
@@ -1724,6 +1753,7 @@ $("game").addEventListener("pointercancel", ev => {
 });
 window.addEventListener("popstate", () => {
   shareSeq++; $("share-link").hidden = true;
+  $("repo-input").removeAttribute("aria-invalid");
   let st = Core.repoParamState(location.search);
   if (st.kind === "none" && location.hash)
     st = Core.repoParamState("?" + location.hash.slice(1));

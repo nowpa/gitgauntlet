@@ -30,7 +30,9 @@ Planned as 0.1.1; not yet tagged or released.
   Throttle/SAML negation is clause-wise, a primary rate-limit
   message is recognised without headers, an empty rate header no
   longer reads as zero remaining, and the session cache refreshes
-  and evicts rename aliases as a pair.
+  and evicts rename aliases as a pair. A complete issue list
+  (all-PR first page, or a second page that finishes it) is no
+  longer mislabelled a sampled quest.
 - Issue state whitespace/case is normalised on both issue pages
   (a padded "closed" no longer becomes an enemy), page-2 fields are
   checked as strictly as page 1, a non-object `pull_request` or a

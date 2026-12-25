@@ -1253,8 +1253,7 @@ test("branch 404 HEAD fallback, ghost/empty meta, Link page, clause negation", a
     "a","b"), /secondary/);
   for (const m of ["Not protected by SAML enforcement",
                    "Access does not require SAML authorization",
-                   "SAML-free access", "SAML is not configured",
-                   "Access without SAML authorization"])
+                   "SAML-free access", "SAML is not configured"])
     assert.doesNotMatch(Core.describeLoadError(
       {status:403,apiMessage:m},"a","b"), /requires SAML/, m);
   for (const l of ["not cyber-security","cybersecurity: none",
@@ -1286,4 +1285,75 @@ test("branch 404 HEAD fallback, ghost/empty meta, Link page, clause negation", a
     "a","b"), /throttling.*Try again shortly/);
   assert.match(html, /aria-describedby="repo-hint status"/);
   assert.match(html, /!ra\.trim\(\)/);
+  // questSampled false positives: complete data is not sampled.
+  const allPr = Array.from({length:100},(_,i)=>({number:1000+i,
+    state:"open",title:"PR",labels:[],pull_request:{}}));
+  Object.defineProperty(allPr, "linkNext", {value:false});
+  const completePr = await Core.loadRepoData("a","b",
+    base(() => allPr, {default_branch:"main"}));
+  assert.equal(completePr.data.issues.length, 0);
+  assert.equal(completePr.data.issuesKnown, true);
+  assert.equal(completePr.data.questSampled, false);
+  const fiftyPr = Array.from({length:50},(_,i)=>({number:1000+i,
+    state:"open",title:"PR",labels:[],pull_request:{}}));
+  Object.defineProperty(fiftyPr, "linkNext", {value:true});
+  const completed = await Core.loadRepoData("a","b", base(url =>
+    url.includes("page=2")
+      ? [{number:1,state:"open",title:"real",labels:[]}] : fiftyPr,
+    {default_branch:"main"}));
+  assert.equal(completed.data.questSampled, false);
+  // Throttle but/dash clauses; SAML cannot-access is real; dup paths.
+  assert.match(Core.describeLoadError({status:403,
+    apiMessage:"Not abuse detection but a secondary rate limit"},
+    "a","b"), /secondary rate limit\)/);
+  assert.match(Core.describeLoadError({status:403,
+    apiMessage:"Without SAML authorization you cannot access this"},
+    "a","b"), /requires SAML/);
+  const dup = await Core.loadRepoData("a","b", async url =>
+    url.includes("/git/trees/")
+      ? {tree:[{type:"blob",path:"x.js"},{type:"blob",path:"x.js"}]}
+      : url.includes("/issues") ? []
+      : url.includes("/commits") ? [{sha:"abc1234"}]
+      : {default_branch:"main"});
+  assert.match(dup.notes.join(" "), /de-duplicated/);
+  assert.doesNotMatch(dup.notes.join(" "), /could not be read/);
+  // treeBad partial propagates to world/board/win, not just notes.
+  for (const tree of [
+      {tree:[{type:"blob",path:"a.js"},{type:"blob",path:42}]},
+      {truncated:"yes",tree:[{type:"blob",path:"a.js"}]}]) {
+    const partial = await Core.loadRepoData("a","b", async url =>
+      url.includes("/git/trees/") ? tree
+      : url.includes("/issues") ? []
+      : url.includes("/commits") ? [{sha:"abc1234"}]
+      : {default_branch:"main"});
+    assert.equal(partial.data.treeKnown, false);
+    const w = Core.buildWorld(partial.data);
+    assert.match(Core.boardDescription(w), /file list did not fully load/);
+  }
+  // Deduped counts do not fake a sampled quest in buildWorld.
+  assert.equal(Core.buildWorld({name:"a/b",commits:0,issues:[],
+    files:Array(13).fill("same.js")}).questSampled, false);
+  assert.equal(Core.buildWorld({name:"a/b",commits:0,files:["a.js"],
+    issues:Array.from({length:9},()=>({number:1,title:"x",labels:[]}))
+    }).questSampled, false);
+  assert.match(Core.describeLoadError({status:403,
+    apiMessage:"SAML SSO is not disabled; authorization required"},
+    "a","b"), /requires SAML/);
+  assert.match(Core.describeLoadError({status:403,
+    apiMessage:"SAML is not optional"},"a","b"), /requires SAML/);
+  assert.match(Core.describeLoadError({status:403,
+    apiMessage:"Not abuse detection: a secondary rate limit applies"},
+    "a","b"), /secondary rate limit\)/);
+  assert.doesNotMatch(html, /filter:invert/);
+  assert.match(html, /print-color-adjust:exact/);
+  assert.equal(Core.enemyHp({labels:["bug formerly"]}), 2);
+  assert.equal(Core.enemyHp({labels:["critical-disabled"]}), 2);
+  const sparse = await Core.loadRepoData("a","b",
+    base(() => [], {size:5}));
+  assert.equal(sparse.data.metaKnown, false);
+  const pw = Core.buildWorld({name:"a/b",commits:0,files:["a.js"],
+    issues:[], treeKnown:false});
+  pw.walls = []; pw.player = {x:pw.exit.x-1, y:pw.exit.y};
+  pw.artifacts[0].taken = true;
+  assert.match(Core.move(pw,1,0).message, /partial/);
 });
