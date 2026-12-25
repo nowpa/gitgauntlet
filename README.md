@@ -155,6 +155,8 @@ and reports; gh-dungeons is the bigger roguelike.
 ## License
 
 MIT — see [LICENSE](LICENSE). Contributing: [CONTRIBUTING.md](CONTRIBUTING.md);
-security: [SECURITY.md](SECURITY.md); changes: [CHANGELOG.md](CHANGELOG.md).
+support: [SUPPORT.md](SUPPORT.md); code of conduct:
+[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md); security:
+[SECURITY.md](SECURITY.md); changes: [CHANGELOG.md](CHANGELOG.md).
 
 GitGauntlet is not affiliated with GitHub, Git, or Atari's Gauntlet.

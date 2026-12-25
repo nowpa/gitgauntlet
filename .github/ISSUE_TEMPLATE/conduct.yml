@@ -1,0 +1,27 @@
+name: Code of conduct report
+description: Report behaviour that breaks the code of conduct (public; no private information)
+labels: [conduct]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This is a **public** issue. Do not include private information
+        (emails, addresses, private messages). If the report involves
+        private information, file this template asking the maintainer
+        for a private channel and include no details here. Security
+        vulnerabilities do not belong here — use private vulnerability
+        reporting from the Security tab instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: Links to the public content and what rule it breaks.
+    validations:
+      required: true
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: Confirmation
+      options:
+        - label: This report contains no private information and no security vulnerability details.
+          required: true

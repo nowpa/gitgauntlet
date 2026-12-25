@@ -15,4 +15,4 @@ Harassment, threats, discrimination, sexualised comments, doxxing, spam, or repe
 
 ## Enforcement
 
-Maintainers may edit or remove content, close issues or pull requests, and restrict participation when this code is broken. Report a problem through a repository issue unless it involves private information or security; for those, use the private channel in `SECURITY.md`.
+Maintainers may edit or remove content, close issues or pull requests, and restrict participation when this code is broken. Report a problem with the [code of conduct report template](https://github.com/nowpa/gitgauntlet/issues/new?template=conduct.yml). That template is public: never include private information there — if a report involves private information, file it only to ask the maintainer for a private channel, with no details. Security vulnerabilities are a different channel: use [private vulnerability reporting](SECURITY.md), not a conduct report. See also [SUPPORT.md](SUPPORT.md) and [CONTRIBUTING.md](CONTRIBUTING.md).

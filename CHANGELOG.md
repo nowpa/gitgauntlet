@@ -4,24 +4,32 @@
 
 Planned as 0.1.1; not yet tagged or released.
 
-- Keyboard and focus: arrow/WASD movement now acts only while the
-  board is focused, so arrows scroll the page normally everywhere
-  else (click the board, or Enter/Restart, to play by keyboard). A
-  slow load no longer steals focus if you moved it while waiting,
-  and keyboard focus is clearly outlined (`:focus-visible`).
-- Share links strip any credentials embedded in the page URL, and
-  the link is shown in a selectable field when the clipboard is
-  unavailable. Partial-load notes (issues/commits failing on the
-  rate limit) now say when the limit resets, like full failures do.
-- Touch: direction buttons repeat while held, and a horizontal
-  swipe on the board moves sideways (vertical swipes still scroll
-  the page).
-- Loading: a pull-request-heavy repo no longer zeroes the enemies
-  (second issues page when needed); re-submitting the loading repo
-  is a no-op, superseded/cancelled loads abort instead of burning
-  rate limit, and Restart cancels a pending load. Ghost API objects
-  (issues without a number, commits without a SHA) are ignored.
-  Tests: 43.
+### Added
+- Touch: direction buttons repeat while held; a horizontal swipe
+  on the board moves sideways (vertical swipes still scroll).
+- The share link is shown in a selectable field when the clipboard
+  is unavailable.
+
+### Fixed
+- Arrows/WASD no longer hijack page scroll: movement acts only
+  while the board is focused, a slow load no longer steals focus
+  you moved while waiting, and keyboard focus is outlined.
+- A pull-request-heavy repo no longer zeroes the enemies; partial
+  rate-limit notes say when the limit resets; a submodule-only
+  repo is not reported as empty.
+- More paste forms parse: Pages URLs (including the user-site
+  root), clone commands with trailing flags, credentialed clone
+  URLs; more reserved github.com sections are rejected.
+- The legend hint wraps on narrow screens instead of overflowing.
+
+### Changed
+- Share links strip credentials embedded in the page URL.
+- Re-submitting the loading repo is a no-op; superseded or
+  cancelled loads abort instead of burning rate limit, and
+  Restart cancels a pending load. Ghost API objects (issues
+  without a number, commits without a SHA) are ignored.
+
+Tests: 43.
 
 ## 0.1.0 - 2026-12-25
 

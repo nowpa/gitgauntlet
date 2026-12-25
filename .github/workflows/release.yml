@@ -31,11 +31,13 @@ jobs:
             -o "gitgauntlet-${TAG}.zip" HEAD
           sha256sum "gitgauntlet-${TAG}.zip" > "gitgauntlet-${TAG}.zip.sha256"
           cat "gitgauntlet-${TAG}.zip.sha256"
-          awk -v ver="$version" '
+          ver_re="$(printf %s "$version" | sed 's/\./\\\\./g')"
+          awk -v ver="$ver_re" '
             $0 ~ "^## " ver "( |$)" { capture=1; next }
             capture && /^## / { exit }
             capture { print }
-          ' CHANGELOG.md > release-notes.md
+          ' CHANGELOG.md | grep -v '^Planned as .*not yet tagged' \
+            > release-notes.md
           test -s release-notes.md
           {
             echo ""

@@ -1,0 +1,15 @@
+name: Support question
+description: Ask how to play, share, or self-host GitGauntlet
+labels: [question]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: Your question
+      description: Include the repo or ?repo= share link if it is about a specific dungeon.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: OS and browser (if relevant)
