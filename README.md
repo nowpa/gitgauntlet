@@ -167,7 +167,7 @@ locally with `npx`, biggest file is the boss, TODO/FIXME notes are
 wisps to collect, and winning gives a shareable picture plus a real
 to-do list with files and line numbers; a browser demo of its own
 repo is linked from its README) and [gitquest](https://github.com/Saber5656/gitquest)
-(Saber5656, 0 stars; commits earn XP, dead code becomes monsters).
+(Saber5656, 0 stars when checked 2026-12-26; commits earn XP, dead code becomes monsters).
 GitDungeon lists OAuth/PAT private-repo support as a future item, not
 shipped. Also: [Codebase Dungeon](https://github.com/aimadetools/codebase-dungeon)
 (aimadetools, 0 stars when checked 2026-12-26, no README or

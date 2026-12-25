@@ -147,6 +147,12 @@ The source and instructions are at
 /* Pure game core: no DOM, no network. tests/core.test.mjs extracts and runs this. */
 const GitGauntletCore = (() => {
   const WIDTH = 20, HEIGHT = 15, MAX_FILES = 12, MAX_ENEMIES = 8;
+  /* One invisible/format set for labels, display text, and ghost
+     checks. Supplementary-plane ranges use exact surrogate pairs:
+     tag+E0100-E01EF, musical 1D173-1D17A, shorthand 1BCA0-1BCA3,
+     16FE4, Egyptian 13430. Visible neighbours stay. */
+  const INVISIBLE_RE = /\uDB40[\uDC00-\uDDEF]|\uD834[\uDD73-\uDD7A]|\uD82F[\uDCA0-\uDCA3]|\uD81B\uDFE4|\uD80D[\uDC30-\uDC3F]|\uD83F[\uDFFE-\uDFFF]|[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b\u200e\u200f\u2028\u2029\u202a-\u202e\u2060-\u206f\u2800\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\uffff\ufdd0-\ufdef]/g;
+  const stripInvisible = v => String(v).replace(INVISIBLE_RE, "");
 
   /* What a stranger actually pastes: "owner/repo", the repo URL, or a
      URL from inside the repo (an issue, a file, a pull request) — the
@@ -401,7 +407,9 @@ const GitGauntletCore = (() => {
     const labels = raw.map(l => String(
       typeof l === "string" ? l
         : (l && typeof l.name === "string" ? l.name : ""))
-      .slice(0, 200).normalize("NFKC").normalize("NFD")
+      .slice(0, 200)
+      .replace(INVISIBLE_RE, "").replace(/[\u200c\u200d]/g, "")
+      .normalize("NFKC").normalize("NFD")
       .replace(/[\u0300-\u036f]/g, "").slice(0, 100).toLowerCase());
     const word = w => labels.some(l => {
       // Every occurrence: "not a bug, real bug" still counts.
@@ -415,8 +423,17 @@ const GitGauntletCore = (() => {
         if (/^[- ]free(?:[^a-z]|$)/.test(after)) continue;
         if (/^[- ](?:formerly|disabled|removed|optional)(?:[^a-z]|$)/.test(after))
           continue;
-        if (/^[:=/\-]\s*(?:none|no|optional|fix)(?:[^a-z]|$)/.test(after))
+        if (/^\s*[:=/\-]+\s*(?:none|no|optional|formerly|disabled|removed|resolved|css|0)(?:[^a-z0-9]|$)/.test(after)
+          || (w === "bug" && /^[:=/\-]\s*fix(?:[^a-z]|$)/.test(after)))
           continue;
+        if (/^\s*\((?:formerly|disabled|removed)\)/.test(after)) continue;
+        if (/^\s+(?:fix(?:es)?|resolved|bounty)(?:[^a-z]|$)/.test(after)
+          && w === "bug")
+          continue;
+        if (/used to be an? $/.test(before)) continue;
+        if (/^,\s*(?:formerly|disabled|removed)(?:[^a-z]|$)/.test(after))
+          continue;
+        if (/(?:formerly|no longer)\s*[-:]\s*$/.test(before)) continue;
         if (/^[-_ ]optional(?:[^a-z]|$)/.test(after)) continue;
         if (/^\s*\(optional\)/.test(after)) continue;
         if (w === "bug" && /^[- ]?fix(?:[^a-z]|$)/.test(after)) continue;
@@ -476,7 +493,7 @@ const GitGauntletCore = (() => {
     const issues = sample(
       (Array.isArray(data.issues) ? data.issues : [])
         .filter(i => i && typeof i === "object" && !Array.isArray(i)
-                     && Number.isInteger(i.number) && i.number > 0
+                     && Number.isSafeInteger(i.number) && i.number > 0 && i.number < 1e9
                      && !seenNumbers.has(i.number)
                      && seenNumbers.add(i.number)), MAX_ENEMIES);
     const walls = new Set();
@@ -525,11 +542,11 @@ const GitGauntletCore = (() => {
       .replace(/[\uD800-\uDBFF]$/, "")
       .replace(/\n/g, "␊").replace(/\r/g, "␍").replace(/\t/g, "␉")
       .replace(/[\u0000-\u001f\u007f]/g, "␣")
-      .replace(/[\u034f\u115f\u1160\u17b4\u180b-\u180f\u2028\u2029\u2061-\u2065\u2800\u3164\ufe00-\ufe0e\uffa0\ufff9-\ufffb]/g, "")
-      .replace(/\uD81A\uDC00/g, "").replace(/\uD83A\uDD73/g, "")
+      .replace(/[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2028\u2029\u2061-\u2065\u2800\u3164\ufe00-\ufe0e\uffa0\ufff9-\ufffb\ufffe]/g, "")
+
       .replace(/[\u0080-\u009f]/g, "")
       .replace(/[\u0085\u00ad\u061c\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u206f\ufeff]/g, "")
-      .replace(/\uDB40[\uDC00-\uDC7F]/g, "")
+      .replace(INVISIBLE_RE, "")
       .replace(/([\u0300-\u036f]){4,}/g, "$1$1$1");
     /* The locked exit is a wall until the quest is done, so it must
        not be the only passage to a quest tile (about 0.6% of seeds
@@ -550,7 +567,7 @@ const GitGauntletCore = (() => {
       const usedNames = new Set();
       artifacts = files.map(path => {
         let name = cleanText(path);
-        if (!name.replace(/[\u200c\u200d\ufe0f\s]/g, "")) name = "(unnamed file)";
+        if (!stripInvisible(name).replace(/[\u200c\u200d\s]/g, "")) name = "(unnamed file)";
         if (usedNames.has(name)) {
           let n = 2;
           while (usedNames.has(name + " (" + n + ")")) n++;
@@ -564,7 +581,7 @@ const GitGauntletCore = (() => {
         return { number: iss.number,
           title: (() => { const t = cleanText(
               typeof iss.title === "string" ? iss.title : "");
-            return t.replace(/[\u200c\u200d\ufe0f\s]/g, "") ? t
+            return stripInvisible(t).replace(/[\u200c\u200d\s]/g, "") ? t
               : "untitled issue"; })(),
           hp, maxHp: hp, ...take(), alive: true };
       });
@@ -799,7 +816,9 @@ const GitGauntletCore = (() => {
           || isThrottleMessage(err.apiMessage))) return "";
     const resetDate = err.rateLimitReset
       ? new Date(err.rateLimitReset * 1000) : null;
-    if (resetDate && !isNaN(resetDate) && resetDate > new Date()
+    const retryFirst = Number.isFinite(err.retryAfter)
+      && err.rateLimitRemaining !== 0;
+    if (!retryFirst && resetDate && !isNaN(resetDate) && resetDate > new Date()
         && resetDate - new Date() < 2 * 3600 * 1000)
       return " It resets around " + resetDate
         .toLocaleTimeString([], { hour: "2-digit", minute: "2-digit",
@@ -811,7 +830,7 @@ const GitGauntletCore = (() => {
         : secs < 3600 ? Math.ceil(secs / 60) +
             (Math.ceil(secs / 60) === 1 ? " minute" : " minutes")
         : (Math.round(secs / 360) / 10) +
-            (secs <= 3600 ? " hour" : " hours");
+            (Math.round(secs / 360) / 10 === 1 ? " hour" : " hours");
       return " Try again in about " + wait + ".";
     }
     return " Try again shortly.";
@@ -862,7 +881,8 @@ const GitGauntletCore = (() => {
     let treeResult = await optional(fetchJson(treeUrl(branch), sig));
     let branchFallback = false;
     const emptyRepo = meta && meta.size === 0;
-    if (!treeResult.ok && branch !== "HEAD" && !emptyRepo
+    if (!treeResult.ok && branch !== "HEAD"
+        && !(emptyRepo && !rawBranch)
         && treeResult.err && treeResult.err.status === 404) {
       /* The reported default branch vanished (deleted/renamed race):
          HEAD is the honest fallback, not "repo not found". */
@@ -870,7 +890,8 @@ const GitGauntletCore = (() => {
       if (retry.ok) { treeResult = retry; branchFallback = true; }
       else if (retry.err && retry.err.status === 404)
         treeResult = { ok: false, err: Object.assign(
-          new Error("no readable branch"), { kind: "no-branch",
+          new Error(emptyRepo ? "empty" : "no readable branch"),
+          { kind: emptyRepo ? "empty" : "no-branch",
             archived: Boolean(meta && meta.archived === true) }) };
       else treeResult = retry;  // 403/500/offline: diagnose that, not 404
     }
@@ -883,6 +904,15 @@ const GitGauntletCore = (() => {
                && treeResult.err.status)) {
         const e = new Error("empty"); e.kind = "empty";
         if (meta.archived === true) e.archived = true;
+        throw e;
+      }
+      /* Meta loaded, so the repo exists: a tree 404 on HEAD itself
+         is "no readable branch", never "repo not found". */
+      if (treeResult.err && treeResult.err.status === 404
+          && !treeResult.err.kind) {
+        const e = new Error("no readable branch");
+        e.kind = "no-branch";
+        if (meta && meta.archived === true) e.archived = true;
         throw e;
       }
       throw treeResult.err;
@@ -922,7 +952,8 @@ const GitGauntletCore = (() => {
     const notes = [];
     const metaBad = !(meta && typeof meta === "object"
       && !Array.isArray(meta) && Object.keys(meta).length > 0
-      && !(typeof meta.message === "string" && meta.message)
+      && !(meta.message !== undefined
+           && (typeof meta.message !== "string" || meta.message))
       && typeof meta.full_name === "string"
       && (meta.default_branch === null
           || (typeof meta.default_branch === "string"
@@ -933,7 +964,7 @@ const GitGauntletCore = (() => {
           || (Number.isFinite(meta.size) && meta.size >= 0))
       && (meta.full_name === undefined
           || (typeof meta.full_name === "string"
-              && parseRepoInput(meta.full_name))));
+              && parseRepoInput(meta.full_name.trim()))));
     if (metaBad) notes.push("Repo metadata could not be read fully, " +
       "so counts may be incomplete.");
     const treeBad = (tree.truncated !== undefined
@@ -949,8 +980,8 @@ const GitGauntletCore = (() => {
       notes.push("Submodules are not explored; only files in this " +
                  "repo itself became artifacts.");
     const canonical = meta && typeof meta.full_name === "string"
-      && /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(meta.full_name)
-      ? parseRepoInput(meta.full_name) : null;
+      && /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(meta.full_name.trim())
+      ? parseRepoInput(meta.full_name.trim()) : null;
     if (canonical && (canonical.owner.toLowerCase() !== owner.toLowerCase()
         || canonical.repo.toLowerCase() !== repo.toLowerCase()))
       notes.push("This repo now lives at " + canonical.owner + "/" +
@@ -981,7 +1012,8 @@ const GitGauntletCore = (() => {
       ? i.state.trim().toLowerCase() : null;
     const isPr = i => Boolean(i.pull_request
       && typeof i.pull_request === "object"
-      && !Array.isArray(i.pull_request));
+      && !Array.isArray(i.pull_request)
+      && Object.keys(i.pull_request).length > 0);
     const fieldBadOne = i => {
       if (!(i && typeof i === "object" && !Array.isArray(i)) || isPr(i))
         return false;
@@ -990,23 +1022,23 @@ const GitGauntletCore = (() => {
       if (stateOf(i) === "closed") return false;
       return stateOf(i) !== "open" || badPr
         || typeof i.title !== "string"
-        || !i.title.replace(/\uDB40[\uDC00-\uDC7F]|[\u00ad\u034f\u061c\u115f\u1160\u17b4\u180b-\u180f\u200b-\u200f\u2028\u2029\u202a-\u202e\u2060-\u206f\u2800\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff9-\ufffb\s]/g, "")
+        || !stripInvisible(i.title).replace(/[\u200c\u200d\s]/g, "")
         || !Array.isArray(i.labels) || i.labels.length > 100
         || i.labels.some(l => !(typeof l === "string"
-               && l.replace(/[\u00ad\u034f\u061c\u115f\u1160\u17b4\u180b-\u180f\u200b-\u200f\u2028\u2029\u202a-\u202e\u2060-\u206f\u2800\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff9-\ufffb\s]/g, "")
+               && stripInvisible(l).replace(/[\u200c\u200d\s]/g, "")
              || (l && typeof l === "object"
                  && typeof l.name === "string"
-                 && l.name.replace(/[\u00ad\u034f\u061c\u115f\u1160\u17b4\u180b-\u180f\u200b-\u200f\u2028\u2029\u202a-\u202e\u2060-\u206f\u2800\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff9-\ufffb\s]/g, ""))));
+                 && stripInvisible(l.name).replace(/[\u200c\u200d\s]/g, ""))));
     };
     const fieldBad = list => list.some(fieldBadOne);
     const entryBad = list => list.some(i => !(i
       && typeof i === "object" && !Array.isArray(i)
       && (stateOf(i) === "closed"
-          || (Number.isInteger(i.number) && i.number > 0))));
+          || (Number.isSafeInteger(i.number) && i.number > 0 && i.number < 1e9))));
     const realIssues = list => (Array.isArray(list) ? list.slice(0, 1000) : [])
       .filter(i => i && typeof i === "object" && !Array.isArray(i)
                    && !isPr(i) && stateOf(i) !== "closed"
-                   && Number.isInteger(i.number) && i.number > 0
+                   && Number.isSafeInteger(i.number) && i.number > 0 && i.number < 1e9
                    && !seenIssueNumbers.has(i.number)
                    && seenIssueNumbers.add(i.number));
     let fieldBadAny = false, entryBadAny = false, issuesSampled = false;
@@ -1108,7 +1140,8 @@ const GitGauntletCore = (() => {
                            : owner + "/" + repo;
     return { data: { name, files,
                      issues: issueList.map(i => ({ number: i.number,
-                       title: i.title,
+                       title: typeof i.title === "string"
+                         ? i.title.slice(0, 300) : i.title,
                        labels: Array.isArray(i.labels)
                          ? i.labels.slice(0, 100).map(l =>
                              l && typeof l === "object" ? { name: l.name } : l)
@@ -1140,12 +1173,19 @@ const GitGauntletCore = (() => {
      or check their connection. */
   function isSamlMessage(msg) {
     if (!msg || !/SAML/i.test(msg)) return false;
-    if (/\bno SAML\b/i.test(msg)
+    if (/^(?:disabled|not required|no longer protected|was removed|not)\b[^.;]*SAML/i.test(msg.trim()) && !/but[^.;]*\brequired\b/i.test(msg) && !/^not disabled\b/i.test(msg.trim())
+        || /\bno SAML\b/i.test(msg)
         || /SAML[^.;]*\b(?:not|never|isn't|isnt|no longer)\b[^.;]*\b(?:required|enabled|enforced|configured)\b/i.test(msg)
         || /\bwithout SAML\b[^.;]*\b(?:allowed|permitted)\b/i.test(msg)
         || /SAML[- ]free\b/i.test(msg)) return false;
-    if (/SAML[^.;]*\bnot (?:optional|disabled)\b/i.test(msg)) return true;
-    if (/\boptional(?:ly)?\b[^.;]*SAML|SAML[^.;]*\boptional(?:ly)?\b/i.test(msg))
+    if (/SAML[^.;]*\bnot (?:optional|disabled)\b/i.test(msg)
+        && !/(?:enforcement|SSO|SAML)[^.;]*\bdisabled\b/i.test(
+             msg.replace(/not (?:is )?disabled/gi, ""))) return true;
+    if (/(?:SAML|enforcement|SSO)[^.;]*\bdisabled\b/i.test(
+          msg.replace(/not (?:is )?disabled/gi, ""))
+        && !/but[^.;]*\brequired\b/i.test(msg)) return false;
+    if (/\boptional(?:ly)?\b[^.;]*SAML|SAML[^.;]*\boptional(?:ly)?\b/i.test(msg)
+        && !/\bbut\b[^.;]*\brequired\b/i.test(msg))
       return false;
     if (/\bno SAML\b/i.test(msg)
         || /SAML[^.]*\b(?:not|never|isn't|isnt|aren't|arent|no longer)\b[^.]*\b(?:required|enabled|enforced|disabled)\b/i.test(msg)
@@ -1161,14 +1201,19 @@ const GitGauntletCore = (() => {
   }
   function isPrimaryRateMessage(msg) {
     if (!msg || !/rate limit/i.test(msg)) return false;
+    if (/rate limit[^.]*\bnot (?:exceeded|the cause)\b/i.test(msg)
+        || /rate limit exceeded\s*:\s*false/i.test(msg))
+      return false;
     return msg.split(/[.;,:?]|\bbut\b/i).some(clause =>
       /rate limit exceeded|api rate limit/i.test(clause)
-      && !/secondary rate limit/i.test(clause)
+      && !/secondary/i.test(clause)
       && !/\b(?:not|no|never|isn't|isnt|without)\b[^,]{0,30}\brate limit\b/i.test(clause)
       && !/rate limit[^,]{0,30}\bnot\b/i.test(clause));
   }
   function isThrottleMessage(msg) {
     if (!msg || !/abuse|secondary/i.test(msg)) return false;
+    if (/(?:abuse detection|secondary rate limit)\s*:\s*(?:disabled|not\b)/i.test(msg))
+      return false;
     /* Clause-wise: "not abuse detection, but a secondary rate
        limit" still throttles; one negated clause must not kill a
        positive clause elsewhere in the message. */
@@ -1449,9 +1494,9 @@ async function fetchJson(url, outerSignal) {
     try { const data = await r.json();
       if (Array.isArray(data)) {
         const link = r.headers.get("link");
-        if (link !== null)
+        if (link !== null && /rel\s*=/i.test(link))
           Object.defineProperty(data, "linkNext", { enumerable: false,
-            value: /rel\s*=\s*"?[^">]*\bnext(?=[";\s]|$)/i.test(link) });
+            value: /rel\s*=\s*["']?[^"'>]*\bnext(?=["';\s]|$)/i.test(link) });
       }
       return data; }
     catch (err) {

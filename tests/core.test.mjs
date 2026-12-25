@@ -233,7 +233,7 @@ const okRoutes = {
     { type: "blob", path: "src/main.js" } ] },
   "/issues": [ { number: 1, state: "open", title: "bug", labels: [] },
                { number: 2, state: "open", title: "a PR", labels: [],
-                 pull_request: {} } ],
+                 pull_request: {url:"x"} } ],
   "/commits": [{sha:"aaaaaaa"}, {sha:"bbbbbbb"}, {sha:"ccccccc"}],
   "api.github.com/repos/a/b": { default_branch: "main", full_name: "a/b" },
 };
@@ -586,7 +586,7 @@ test("page wires focus-visible, selectable share field, long-press and swipe", (
 
 test("pull requests crowding the issues page do not zero the enemies", async () => {
   const prs = Array.from({length: 100}, (_, i) =>
-    ({ number: 1000 + i, title: "PR", labels: [], pull_request: {} }));
+    ({ number: 1000 + i, title: "PR", labels: [], pull_request: {url:"x"} }));
   const fetchJson = async url => {
     if (url.endsWith("/repos/a/b")) return { default_branch: "main" };
     if (url.includes("/git/trees/")) return { tree: [{type:"blob",path:"a.js"}] };
@@ -692,7 +692,7 @@ test("renamed and archived repos use the canonical name with a note", async () =
 
 test("PR flood past two pages and control-char filenames are honest", async () => {
   const prs = Array.from({length: 100}, (_, i) =>
-    ({ number: 1000 + i, title: "PR", labels: [], pull_request: {} }));
+    ({ number: 1000 + i, title: "PR", labels: [], pull_request: {url:"x"} }));
   const fetchJson = async url => {
     if (url.endsWith("/repos/a/b")) return { default_branch: "main" };
     if (url.includes("/git/trees/")) return { tree: [{type:"blob",path:"a.js"}] };
@@ -804,7 +804,7 @@ test("reserved sections reject, real owner community does not", () => {
 
 test("page-2 failure degrades with a note; duplicate issues dedupe", async () => {
   const prs = Array.from({length: 100}, (_, i) =>
-    ({ number: 1000 + i, title: "PR", labels: [], pull_request: {} }));
+    ({ number: 1000 + i, title: "PR", labels: [], pull_request: {url:"x"} }));
   const reset = Math.floor(Date.now() / 1000) + 1800;
   const fetchJson = async url => {
     if (url.includes("/git/trees/")) return { tree: [{type:"blob",path:"a.js"}] };
@@ -933,7 +933,7 @@ test("unknown-issues clear is partial; SAML beats rate-limit guess", () => {
 });
 
 test("PR flood unknown, artifact names unique, label negation+", async () => {
-  const prs = Array.from({length:100},(_,i)=>({number:1000+i,title:"PR",labels:[],pull_request:{}}));
+  const prs = Array.from({length:100},(_,i)=>({number:1000+i,title:"PR",labels:[],pull_request:{url:"x"}}));
   const fj = async url => url.includes("/git/trees/")
     ? {tree:[{type:"blob",path:"a.js"}]}
     : url.includes("/issues") ? prs
@@ -1063,7 +1063,7 @@ test("closed whitespace, page-2 parity, missing fields are unknown", async () =>
   }
   // Page 2 is held to the same field shape as page 1.
   const prs = Array.from({length:100},(_,i)=>({number:1000+i,
-    state:"open",title:"PR",labels:[],pull_request:{}}));
+    state:"open",title:"PR",labels:[],pull_request:{url:"x"}}));
   const page2bad = await Core.loadRepoData("a","b", base(url =>
     url.includes("page=2")
       ? [{number:1,state:"open",title:"x",labels:[{name:42}]}]
@@ -1207,7 +1207,7 @@ test("branch 404 HEAD fallback, ghost/empty meta, Link page, clause negation", a
   // Page-2 padded closed with bad fields: excluded, still confident;
   // page-2 blank title: same note wording as page 1.
   const prs = Array.from({length:100},(_,i)=>({number:1000+i,
-    state:"open",title:"PR",labels:[],pull_request:{}}));
+    state:"open",title:"PR",labels:[],pull_request:{url:"x"}}));
   const p2closed = await Core.loadRepoData("a","b", base(url =>
     url.includes("page=2")
       ? [{number:1,state:" closed ",title:"",labels:"bad"},
@@ -1287,7 +1287,7 @@ test("branch 404 HEAD fallback, ghost/empty meta, Link page, clause negation", a
   assert.match(html, /!ra\.trim\(\)/);
   // questSampled false positives: complete data is not sampled.
   const allPr = Array.from({length:100},(_,i)=>({number:1000+i,
-    state:"open",title:"PR",labels:[],pull_request:{}}));
+    state:"open",title:"PR",labels:[],pull_request:{url:"x"}}));
   Object.defineProperty(allPr, "linkNext", {value:false});
   const completePr = await Core.loadRepoData("a","b",
     base(() => allPr, {default_branch:"main"}));
@@ -1295,7 +1295,7 @@ test("branch 404 HEAD fallback, ghost/empty meta, Link page, clause negation", a
   assert.equal(completePr.data.issuesKnown, true);
   assert.equal(completePr.data.questSampled, false);
   const fiftyPr = Array.from({length:50},(_,i)=>({number:1000+i,
-    state:"open",title:"PR",labels:[],pull_request:{}}));
+    state:"open",title:"PR",labels:[],pull_request:{url:"x"}}));
   Object.defineProperty(fiftyPr, "linkNext", {value:true});
   const completed = await Core.loadRepoData("a","b", base(url =>
     url.includes("page=2")
@@ -1312,7 +1312,7 @@ test("branch 404 HEAD fallback, ghost/empty meta, Link page, clause negation", a
   for (const l of ["not: bug","no: critical","never: bug",
                    "hardly a bug","anything but a bug"])
     assert.equal(Core.enemyHp({labels:[l]}), 2, l);
-  assert.match(html, /if \(link !== null\)/);
+  assert.match(html, /link !== null &&/);
   const zw = await Core.loadRepoData("a","b", base(() =>
     [{number:1,state:"open",title:"\u200b\ufeff",labels:[]}],
     {default_branch:"main"}));
@@ -1352,6 +1352,46 @@ test("branch 404 HEAD fallback, ghost/empty meta, Link page, clause negation", a
     [{number:1,state:"open",title:"\u202e\u00ad",labels:[]}],
     {default_branch:"main", full_name:"a/b"}));
   assert.equal(bidi.data.issuesKnown, false);
+  assert.equal(Core.enemyHp({labels:["b\u200bug"]}), 3);
+  assert.equal(Core.enemyHp({labels:["b\u00adug"]}), 3);
+  // HEAD tree 404 with meta loaded: no-branch, archived kept.
+  const fjHead404 = async url => {
+    if (url.includes("/git/trees/")) throw httpError(404);
+    if (url.includes("/issues")) return [];
+    if (url.includes("/commits")) return [{sha:"abc1234"}];
+    return {default_branch:"HEAD", full_name:"a/b", archived:true};
+  };
+  await assert.rejects(Core.loadRepoData("a","b",fjHead404),
+    err => err.kind === "no-branch" && err.archived === true);
+  // size 0 with a named branch still tries HEAD first.
+  const fjSize0 = async url => {
+    if (url.includes("/git/trees/gone")) throw httpError(404);
+    if (url.includes("/git/trees/HEAD"))
+      return {tree:[{type:"blob",path:"a.js"}]};
+    if (url.includes("/issues")) return [];
+    if (url.includes("/commits")) return [{sha:"abc1234"}];
+    return {default_branch:"gone", full_name:"a/b", size:0};
+  };
+  assert.deepEqual(plain((await Core.loadRepoData("a","b",fjSize0))
+    .data.files), ["a.js"]);
+  for (const m of ["Disabled: SAML enforcement","Not required: SAML SSO",
+                   "No longer protected by SAML","SAML was removed",
+                   "SAML is not optional; enforcement disabled"])
+    assert.doesNotMatch(Core.describeLoadError(
+      {status:403,apiMessage:m},"a","b"), /requires SAML/, m);
+  assert.match(Core.describeLoadError({status:403,
+    apiMessage:"SAML optional but required for admins"},"a","b"),
+    /requires SAML/);
+  assert.doesNotMatch(Core.describeLoadError({status:403,
+    apiMessage:"API rate limit: not exceeded"},"a","b"),
+    /anonymous rate limit/);
+  assert.doesNotMatch(Core.describeLoadError({status:403,
+    apiMessage:"Abuse detection: disabled"},"a","b"), /throttling/);
+  assert.match(Core.rateLimitWhen({status:429,retryAfter:3601}),
+    /about 1 hour\./);
+  for (const l of ["bug: formerly","security: disabled","bug (disabled)",
+                   "used to be a bug","bug fixes"])
+    assert.equal(Core.enemyHp({labels:[l]}), 2, l);
   const sparse3 = await Core.loadRepoData("a","b", base(() => [],
     {default_branch:42, full_name:"a/b"}));
   assert.equal(sparse3.data.metaKnown, false);
