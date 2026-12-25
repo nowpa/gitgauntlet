@@ -377,6 +377,12 @@ const GitGauntletCore = (() => {
       if (k.toLowerCase() === "repo" && values.length < 8)
         values.push(v.slice(0, 2048));
     if (!values.length) return { kind: "none" };
+    const validRepos = new Set(values.map(v => {
+      const r = parseRepoInput(v);
+      return r ? (r.owner + "/" + r.repo).toLowerCase() : null;
+    }).filter(Boolean));
+    if (validRepos.size > 1)
+      return { kind: "invalid", value: values[0] };
     for (const value of values) {
       let repo = parseRepoInput(value), decoded = value;
       for (let i = 0; !repo && decoded.includes("%") && i < 3; i++) {
@@ -418,7 +424,8 @@ const GitGauntletCore = (() => {
       .slice(0, 200)
       .replace(INVISIBLE_RE, "").replace(/[\u200c\u200d]/g, "")
       .normalize("NFKC").normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "").slice(0, 100).toLowerCase());
+      .replace(/[\u0300-\u036f]/g, "").slice(0, 100).toLowerCase()
+      .replace(/_/g, " "));
     const word = w => labels.some(l => {
       // Every occurrence: "not a bug, real bug" still counts.
       const re = new RegExp("(^|[^a-z])" + w + "s?([^a-z]|$)", "g");

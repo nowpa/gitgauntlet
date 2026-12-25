@@ -629,7 +629,7 @@ test("page wires abort, restart-cancel, share race and multi-touch guards", () =
   assert.match(html, /loadAbort\.abort\(\)/);
   assert.match(html, /AbortSignal\.any\(\[ctrl\.signal, innerSignal\]\)/);
   assert.match(html, /seq === shareSeq/);
-  assert.match(html, /activePointer !== null\) return/);
+  assert.match(html, /activePointer !== null\) \{/);
   assert.match(html, /property="og:image"/);
   assert.match(html, /rel="icon"/);
   assert.match(html, /github\.com\/nowpa\/gitgauntlet\/issues/);
