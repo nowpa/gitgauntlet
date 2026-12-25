@@ -10,7 +10,8 @@ Planned as 0.1.1; not yet tagged or released.
 - Touch: direction buttons repeat while held; a horizontal swipe
   on the board moves sideways (vertical swipes still scroll).
 - The share link is shown in a selectable field when the clipboard
-  is unavailable.
+  is unavailable. **Reload repo** refetches the current repo;
+  **Cancel load** appears while a dungeon is loading.
 
 ### Fixed
 - A broken `?repo=` share link now says so instead of silently

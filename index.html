@@ -107,7 +107,11 @@
     ahead of the latest release.
     <a href="https://github.com/nowpa/gitgauntlet">Source on GitHub</a> ·
     <a href="https://github.com/nowpa/gitgauntlet/releases">Releases</a> ·
-    <a href="https://github.com/nowpa/gitgauntlet/issues">Report an issue</a></footer>
+    <a href="https://github.com/nowpa/gitgauntlet/issues">Report an issue</a> ·
+    More by <a href="https://github.com/nowpa">nowpa</a>:
+    <a href="https://github.com/nowpa/cap-or-clean">CapOrClean</a> ·
+    <a href="https://github.com/nowpa/triggerkiln">TriggerKiln</a> ·
+    <a href="https://github.com/nowpa/repofresco">RepoFresco</a></footer>
 </main>
 
 <script id="core">
@@ -319,10 +323,13 @@ const GitGauntletCore = (() => {
       .filter(f => typeof f === "string" && f);
     if (rawFiles.length > 2000) rawFiles = sample(rawFiles, 2000);
     const files = sample([...new Set(rawFiles)].sort(), MAX_FILES);
+    const seenNumbers = new Set();
     const issues = sample(
       (Array.isArray(data.issues) ? data.issues : [])
         .filter(i => i && typeof i === "object" && !Array.isArray(i)
-                     && Number.isInteger(i.number) && i.number > 0), MAX_ENEMIES);
+                     && Number.isInteger(i.number) && i.number > 0
+                     && !seenNumbers.has(i.number)
+                     && seenNumbers.add(i.number)), MAX_ENEMIES);
     const walls = new Set();
     for (let y = 0; y < HEIGHT; y++) for (let x = 0; x < WIDTH; x++) {
       if (x === 0 || y === 0 || x === WIDTH - 1 || y === HEIGHT - 1 || rand() < 0.10)
@@ -391,7 +398,8 @@ const GitGauntletCore = (() => {
       const take = () => free[idx++];
       const seenNames = new Map();
       artifacts = files.map(path => {
-        let name = cleanText(path) || "(unnamed file)";
+        let name = cleanText(path);
+        if (!name.replace(/[\u200c\u200d\ufe0f\s]/g, "")) name = "(unnamed file)";
         const n = (seenNames.get(name) || 0) + 1; seenNames.set(name, n);
         if (n > 1) name += " (" + n + ")";
         return { path: name, ...take(), taken: false };
@@ -611,7 +619,7 @@ const GitGauntletCore = (() => {
       ? v.replace(/\./g, "%2E") : encodeURIComponent(v);
     const base = "https://api.github.com/repos/" + seg(owner) + "/" + seg(repo);
     const meta = await fetchJson(base);
-    const rawBranch = meta && typeof meta.default_branch === "string"
+    const rawBranch = meta && typeof meta.default_branch === "string" && meta.default_branch.length <= 255
       ? meta.default_branch : "";
     const branch = rawBranch && !rawBranch.includes("..")
       && !rawBranch.split("/").some(seg => seg === "." || seg === ".." || !seg)
@@ -627,7 +635,7 @@ const GitGauntletCore = (() => {
     ]);
     if (!tree || !Array.isArray(tree.tree)) {
       const e = new Error("unreadable tree"); e.kind = "bad-response";
-      if (meta && meta.archived) e.archived = true;
+      if (meta && meta.archived === true) e.archived = true;
       throw e;
     }
     const blobPaths = tree.tree
@@ -636,32 +644,25 @@ const GitGauntletCore = (() => {
     const files = blobPaths.slice(0, 50000);
     if (!files.length) {
       const submoduleOnly = tree.tree.some(t => t && t.type === "commit");
-      const e = new Error(tree.truncated ? "truncated"
+      const e = new Error(tree.truncated === true ? "truncated"
                           : submoduleOnly ? "submodule-only" : "empty");
-      e.kind = tree.truncated ? "too-big"
+      e.kind = tree.truncated === true ? "too-big"
                : submoduleOnly ? "submodule-only" : "empty";
-      if (meta && meta.archived) e.archived = true;
+      if (meta && meta.archived === true) e.archived = true;
       throw e;
     }
     const notes = [];
     if (tree.tree.some(t => t && t.type === "commit"))
       notes.push("Submodules are not explored; only files in this " +
                  "repo itself became artifacts.");
-    let canonical = meta && typeof meta.full_name === "string"
+    const canonical = meta && typeof meta.full_name === "string"
+      && /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(meta.full_name)
       ? parseRepoInput(meta.full_name) : null;
-    if (!canonical && meta && typeof meta.full_name === "string") {
-      const parts = meta.full_name.split("/");
-      if (parts.length === 2
-          && /^[A-Za-z0-9](?:-?[A-Za-z0-9])*$/.test(parts[0])
-          && /^[A-Za-z0-9._-]+$/.test(parts[1])
-          && parts[1] !== "." && parts[1] !== "..")
-        canonical = { owner: parts[0], repo: parts[1] };
-    }
     if (canonical && (canonical.owner.toLowerCase() !== owner.toLowerCase()
         || canonical.repo.toLowerCase() !== repo.toLowerCase()))
       notes.push("This repo now lives at " + canonical.owner + "/" +
                  canonical.repo + "; the dungeon and share link use the new name.");
-    if (meta && meta.archived)
+    if (meta && meta.archived === true)
       notes.push("This repo is archived (read-only on GitHub).");
     if (meta && meta.disabled)
       notes.push("This repo is disabled on GitHub; what loaded may be stale.");
@@ -671,11 +672,11 @@ const GitGauntletCore = (() => {
     if (rawBranch && branch === "HEAD" && rawBranch !== "HEAD")
       notes.push("The default branch name could not be used safely, " +
                  "so the dungeon was built from HEAD instead.");
-    if (tree.truncated || blobPaths.length > files.length)
+    if (tree.truncated === true || blobPaths.length > files.length)
       notes.push("Huge repo: the dungeon was built from a partial file list.");
     let issueList = [];
     const seenIssueNumbers = new Set();
-    const realIssues = list => (Array.isArray(list) ? list.slice(0, 200) : [])
+    const realIssues = list => (Array.isArray(list) ? list.slice(0, 1000) : [])
       .filter(i => i && typeof i === "object" && !Array.isArray(i)
                    && !i.pull_request
                    && Number.isInteger(i.number) && i.number > 0
@@ -695,6 +696,10 @@ const GitGauntletCore = (() => {
               && Array.isArray(page2.value) && page2.value.length >= 100)
             notes.push("Pull requests fill the first two issue pages, " +
               "so some open issues may be missing from this dungeon.");
+        } else if (page2.ok && !Array.isArray(page2.value)) {
+          notes.push("More open issues may exist beyond the " +
+            "pull-request-filled first page, but the second page " +
+            "could not be read.");
         } else {
           notes.push("More open issues may exist beyond the " +
             "pull-request-filled first page, but the second page " +
@@ -708,8 +713,8 @@ const GitGauntletCore = (() => {
           + rateLimitWhen(issues.err));
     let commitCount = 0;
     if (commits.ok && Array.isArray(commits.value))
-      commitCount = commits.value.slice(0, 30).filter(c => c && typeof c === "object"
-        && typeof c.sha === "string" && c.sha).length;
+      commitCount = commits.value.filter(c => c && typeof c === "object"
+        && typeof c.sha === "string" && c.sha).slice(0, 30).length;
     else
       notes.push("Recent commits could not be loaded, so attack power is at its base."
         + rateLimitWhen(commits.err));
@@ -795,7 +800,7 @@ if (typeof module !== "undefined") module.exports = GitGauntletCore;
 const Core = GitGauntletCore;
 const $ = id => document.getElementById(id);
 let state = null, currentRepo = null, currentData = null, pendingRepo = null;
-let shareSeq = 0, shareWriteChain = null, lastAlias = null;
+let shareSeq = 0, shareWriteChain = null, lastAlias = null, hasUserDungeon = false;
 const padStops = [];  // a second finger on another button takes over  // only the latest share click may update field/status
 
 function setStatus(text, isError) {
@@ -874,6 +879,7 @@ function draw() {
 function start(data, repo, focusBoard) {
   state = Core.buildWorld(data); currentRepo = repo || null;
   currentData = data;
+  if (repo) hasUserDungeon = true;
   shareSeq++;  // any in-flight share copy is now stale
   for (const stop of padStops) stop();
   const field = $("share-link"); field.hidden = true; field.value = "";
@@ -946,6 +952,7 @@ async function loadRepo(owner, repo, focusBoard, pushHistory) {
     Core.shouldFocusBoard(focusAtRequest, focusDescriptor());
   pendingRepo = { owner, repo };  // share link copies what is loading, not the last dungeon
   $("game").setAttribute("aria-busy", "true"); $("cancel-btn").hidden = false;
+  $("share-link").hidden = true;
   setStatus("Loading " + owner + "/" + repo + " from GitHub…");
   try {
     const { data, notes, canonical } = await Core.loadRepoData(owner, repo,
@@ -974,8 +981,9 @@ async function loadRepo(owner, repo, focusBoard, pushHistory) {
     $("share-link").hidden = true;
     if (currentData) {  // never destroy a dungeon in progress
       setStatus(Core.describeLoadError(err, owner, repo) +
-                (currentRepo ? " Your current dungeon is unchanged."
-                 : " You are still playing the built-in demo repo."), true);
+                (hasUserDungeon && currentRepo
+                  ? " Your current dungeon is unchanged."
+                  : " You are still playing the built-in demo repo."), true);
       return;
     }
     start(Core.demoData(), null, mayFocus());
@@ -990,7 +998,8 @@ $("repo-input").addEventListener("keydown", ev => {
 $("repo-form").addEventListener("submit", ev => {
   ev.preventDefault();
   const parsed = Core.parseRepoInput($("repo-input").value);
-  if (!parsed) { $("share-link").hidden = true;
+  if (!parsed) { if (pendingRepo) cancelPendingLoad();
+    $("share-link").hidden = true;
     setStatus("Enter a repo as owner/repo, or paste a GitHub URL " +
     "for it (an issue or file page inside the repo works too).", true); return; }
   if (Core.isDuplicateLoad(pendingRepo, parsed.owner, parsed.repo)) {
@@ -1018,7 +1027,12 @@ $("restart-btn").addEventListener("click", () => {
   $("game").focus({ preventScroll: true });  // explicit replay: keys work at once
 });
 $("reload-btn").addEventListener("click", () => {
-  if (!currentRepo) { setStatus("Load a repo first — Reload fetches it fresh from GitHub."); return; }
+  if (!currentRepo) {
+    setStatus(pendingRepo
+      ? "Already loading " + pendingRepo.owner + "/" + pendingRepo.repo + "…"
+      : "Load a repo first — Reload fetches it fresh from GitHub.");
+    return;
+  }
   if (Core.isDuplicateLoad(pendingRepo, currentRepo.owner, currentRepo.repo)) {
     setStatus("Already loading " + currentRepo.owner + "/" + currentRepo.repo + "…");
     return;
@@ -1032,11 +1046,12 @@ $("cancel-btn").addEventListener("click", () => {
   setStatus("Load cancelled — your current dungeon is unchanged.");
 });
 $("demo-btn").addEventListener("click", () => {
-  shareSeq++;
+  shareSeq++; $("share-link").hidden = true;
   cancelPendingLoad();  // a repo load in flight must not replace the demo
   setStatus(""); start(Core.demoData(), null, true);
   document.title = "GitGauntlet — turn a public GitHub repo into a playable dungeon";
-  safeReplaceUrl(Core.shareUrl(location.href));
+  try { history.pushState(null, "", Core.shareUrl(location.href)); }
+  catch { safeReplaceUrl(Core.shareUrl(location.href)); }
 });
 $("share-btn").addEventListener("click", async () => {
   const seq = ++shareSeq;
@@ -1050,6 +1065,7 @@ $("share-btn").addEventListener("click", async () => {
   const field = $("share-link");
   field.value = url; field.hidden = false;  // always selectable by hand
   const write = (shareWriteChain = (shareWriteChain || Promise.resolve())
+    .catch(() => {})  // a failed copy must not poison later copies
     .then(() => seq === shareSeq
       ? navigator.clipboard.writeText(url)
       : Promise.reject(Object.assign(new Error("stale share"), { stale: true }))));
@@ -1060,7 +1076,10 @@ $("share-btn").addEventListener("click", async () => {
             $("game").focus({ preventScroll: true }); } }
   catch (err) { if (seq !== shareSeq || (err && err.stale)) return;
           setStatus("Copy the share link from the field below." + note);
-          field.focus(); field.select(); }
+          if (document.activeElement === $("share-btn")
+              || document.activeElement === document.body) {
+            field.focus(); field.select();
+          } }
 });
 let lastKeyMoveAt = 0;
 document.addEventListener("keydown", ev => {
@@ -1135,9 +1154,19 @@ $("game").addEventListener("pointercancel", ev => {
   if (swipeStart && ev.pointerId === swipeStart.id) swipeStart = null;
 });
 window.addEventListener("popstate", () => {
+  shareSeq++; $("share-link").hidden = true;
   const st = Core.repoParamState(location.search);
-  if (st.kind === "ok") loadRepo(st.repo.owner, st.repo.repo, false);
-  else { cancelPendingLoad(); start(Core.demoData(), null, false); }
+  if (st.kind === "ok") {
+    $("repo-input").value = st.repo.owner + "/" + st.repo.repo;
+    loadRepo(st.repo.owner, st.repo.repo, false);
+  } else {
+    cancelPendingLoad(); start(Core.demoData(), null, false);
+    document.title = "GitGauntlet — turn a public GitHub repo into a playable dungeon";
+    if (st.kind === "invalid")
+      setStatus("That share link's repo parameter could not be read, " +
+        "so this is the built-in demo repo.", true);
+    else setStatus("");
+  }
 });
 const fromUrl = Core.repoParamState(location.search);
 if (fromUrl.kind === "ok") {

@@ -166,6 +166,14 @@ dungeon guaranteed winnable by construction. GitDungeon is also
 client-side with no key and goes deeper on commit forensics, sound,
 and reports; gh-dungeons is the bigger roguelike.
 
+## Accessibility
+
+Keyboard play (board-focused arrows/WASD), visible focus outlines,
+a screen-reader board description plus a live log with position and
+remaining counts, touch buttons with hold-to-repeat, and a
+horizontal swipe. Known gaps: no full-board narration, and the
+canvas glyphs are the only visual representation.
+
 ## Roadmap
 
 - Boss fight from the oldest open issue
@@ -180,4 +188,11 @@ support: [SUPPORT.md](SUPPORT.md); code of conduct:
 [SECURITY.md](SECURITY.md); changes: [CHANGELOG.md](CHANGELOG.md).
 
 GitGauntlet is not affiliated with GitHub, Git, or Atari's Gauntlet.
-More by [nowpa](https://github.com/nowpa).
+Built with AI assistance; every claim above is backed by the test
+suite or a linked source. No telemetry, no analytics, no tracking:
+the only network calls are to api.github.com for the repo you type.
+
+More by [nowpa](https://github.com/nowpa):
+[CapOrClean](https://github.com/nowpa/cap-or-clean) ·
+[TriggerKiln](https://github.com/nowpa/triggerkiln) ·
+[RepoFresco](https://github.com/nowpa/repofresco).

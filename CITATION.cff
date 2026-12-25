@@ -1,0 +1,8 @@
+cff-version: 1.2.0
+message: "If you use GitGauntlet, please cite it as below."
+title: "GitGauntlet"
+authors:
+  - alias: nowpa
+repository-code: "https://github.com/nowpa/gitgauntlet"
+url: "https://nowpa.github.io/gitgauntlet/"
+license: MIT

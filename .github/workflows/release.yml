@@ -84,7 +84,12 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "release $TAG already exists; not recreating (immutable)"
+            assets="$(gh release view "$TAG" --json assets --jq '.assets[].name')"
+            for want in "gitgauntlet-${TAG}.zip" "gitgauntlet-${TAG}.zip.sha256"; do
+              grep -qx "$want" <<<"$assets" || {
+                echo "existing release $TAG is missing asset $want" >&2; exit 1; }
+            done
+            echo "release $TAG already exists with both assets; not recreating"
             exit 0
           fi
           gh release create "$TAG" \

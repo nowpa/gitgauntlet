@@ -1,0 +1,3 @@
+Contact: https://github.com/nowpa/gitgauntlet/security/advisories/new
+Policy: https://github.com/nowpa/gitgauntlet/blob/main/SECURITY.md
+Preferred-Languages: en, zh-Hant

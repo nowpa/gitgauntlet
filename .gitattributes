@@ -4,3 +4,4 @@
 *.mjs text eol=lf
 *.yml text eol=lf
 *.png binary
+QUEUE.md export-ignore

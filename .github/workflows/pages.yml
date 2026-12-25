@@ -2,7 +2,7 @@ name: Deploy GitHub Pages
 on:
   push:
     branches: [main]
-    paths: ["index.html", "docs/demo.png", ".github/workflows/pages.yml"]
+    paths: ["index.html", "docs/demo.png", ".well-known/security.txt", ".github/workflows/pages.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -30,6 +30,8 @@ jobs:
           mkdir -p _site
           cp index.html _site/index.html
           cp docs/demo.png _site/demo.png  # og:image
+          mkdir -p _site/.well-known
+          cp .well-known/security.txt _site/.well-known/security.txt
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: _site
