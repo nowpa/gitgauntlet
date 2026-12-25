@@ -546,7 +546,8 @@ const GitGauntletCore = (() => {
     /* Issue titles and file paths are attacker-controlled text shown in
        the log; strip bidi/control characters so they cannot visually
        spoof game messages. */
-    const cleanText = v => String(v == null ? "" : v).slice(0, 300)
+    const cleanText = v => { const raw = String(v == null ? "" : v);
+      return (raw.length > 300 ? raw.slice(0, 299) + "\u2026" : raw)
       .replace(/[\uD800-\uDBFF]$/, "")
       .replace(/\n/g, "␊").replace(/\r/g, "␍").replace(/\t/g, "␉")
       .replace(/[\u0000-\u001f\u007f]/g, "␣")
@@ -555,7 +556,7 @@ const GitGauntletCore = (() => {
       .replace(/[\u0080-\u009f]/g, "")
       .replace(/[\u0085\u00ad\u061c\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u206f\ufeff]/g, "")
       .replace(INVISIBLE_RE, "")
-      .replace(/([\u0300-\u036f]){4,}/g, "$1$1$1");
+      .replace(/([\u0300-\u036f]){4,}/g, "$1$1$1"); };
     /* The locked exit is a wall until the quest is done, so it must
        not be the only passage to a quest tile (about 0.6% of seeds
        soft-locked that way). Pick the farthest free tile whose
@@ -937,7 +938,7 @@ const GitGauntletCore = (() => {
       throw e;
     }
     const blobPaths = tree.tree
-      .filter(t => t && t.type === "blob" && typeof t.path === "string" && t.path.trim())
+      .filter(t => t && t.type === "blob" && typeof t.path === "string" && t.path.length)
       .map(t => t.path);
     // Stride-sample across the whole tree: slicing first would keep
     // only the alphabetically-first 50000 paths of a huge repo.
@@ -951,7 +952,7 @@ const GitGauntletCore = (() => {
       const malformedOnly = tree.tree.length > 0 && tree.tree.some(
         t => !(t && typeof t === "object"
                && ["blob", "tree", "commit"].includes(t.type)
-               && typeof t.path === "string" && t.path.trim()));
+               && typeof t.path === "string" && t.path.length));
       const e = new Error(tree.truncated === true ? "truncated"
                           : malformedOnly ? "unreadable tree"
                           : submoduleOnly ? "submodule-only" : "empty");
@@ -980,13 +981,13 @@ const GitGauntletCore = (() => {
     if (metaBad) notes.push("Repo metadata could not be read fully, " +
       "so counts may be incomplete.");
     const treeBad = tree.tree.some(t => t && t.type === "blob"
-           && typeof t.path === "string"
+           && typeof t.path === "string" && t.path.trim()
            && !stripInvisible(t.path).replace(/[\u200c\u200d\s\u0300-\u036f\u0483-\u0489\u0591-\u05bd\u05bf\u05c1\u05c2\u05c4\u05c5\u05c7\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06dc\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]/g, ""))
       || (tree.truncated !== undefined
         && typeof tree.truncated !== "boolean")
       || tree.tree.some(t => !(t && typeof t === "object"
           && ["blob", "tree", "commit"].includes(t.type)
-          && typeof t.path === "string" && t.path.trim()));
+          && typeof t.path === "string" && t.path.length));
     if (treeBad) notes.push("Some file-list entries could not be " +
       "read, so the dungeon may be partial.");
     if (uniquePaths.length !== blobPaths.length)
@@ -1183,7 +1184,7 @@ const GitGauntletCore = (() => {
                      commitsKnown: Boolean(!commitsMalformed
                        && commits.ok && Array.isArray(commits.value)),
                      metaKnown: !metaBad,
-                     treeKnown: !treeBad,
+                     treeKnown: Boolean(!treeBad && tree.truncated !== true),
                      /* Sampled only when overflow actually hid
                         data: a full first page of PRs with no next
                         page, or a second page that completes the

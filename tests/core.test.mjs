@@ -1275,7 +1275,7 @@ test("branch 404 HEAD fallback, ghost/empty meta, Link page, clause negation", a
       : url.includes("/issues") ? []
       : url.includes("/commits") ? [{sha:"abc1234"}]
       : {default_branch:"main"});
-  assert.deepEqual(plain(blank.data.files), ["a.js"]);
+  assert.deepEqual(plain(blank.data.files), ["   ", "a.js"]);  // blank name is legal
   for (const l of ["anticybersecurity","cybersecurityx","xcyber-security"])
     assert.equal(Core.enemyHp({labels:[l]}), 2, l);
   assert.match(Core.describeLoadError({status:403,
