@@ -10,6 +10,10 @@
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://nowpa.github.io/gitgauntlet/">
 <meta property="og:image" content="https://nowpa.github.io/gitgauntlet/demo.png">
+<meta property="og:image:width" content="1760">
+<meta property="og:image:height" content="1520">
+<meta property="og:image:alt" content="GitGauntlet dungeon board rendered from a demo repository">
+<link rel="canonical" href="https://nowpa.github.io/gitgauntlet/">
 <meta name="twitter:card" content="summary_large_image">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src https://api.github.com; base-uri 'none'; form-action 'none'">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='18' fill='%230d1117'/%3E%3Ctext x='50' y='72' font-size='64' font-family='monospace' font-weight='bold' fill='%233fb950' text-anchor='middle'%3E@%3C/text%3E%3C/svg%3E">
@@ -58,6 +62,8 @@
     body { background:#fff; color:#000; }
     form, .pad, footer, #share-link { display:none; }
     .hud, #log { background:#fff; color:#000; border-color:#999; }
+    .hud b, h1 .g { color:#000; }
+    .tagline, .legend, #status, #status.error { color:#222; }
   }
   @media (max-width:480px) { .legend span { white-space:normal; } }
 </style>
@@ -150,8 +156,14 @@ const GitGauntletCore = (() => {
     // "--", then the URL/repo; anything after it (directory, more
     // flags) is not part of the repo.
     s = s.replace(/^```[a-z]*\s*/i, "").replace(/\s*```$/, "")
-      .replace(/^["'](?=git\s+clone)/i, "").replace(/["']$/, "")
-      .replace(/^git\s+(?:-C\s+\S+\s+|-c\s+\S+\s+|--git-dir(?:=|\s+)\S+\s+)+clone\s+/i, "git clone ");
+      .replace(/^["'](?=git\s+clone)/i, "").replace(/["']$/, "");
+    // git -C <dir> / -c k=v / --git-dir <dir> before clone: strip one
+    // flag at a time (no nested quantifiers for CodeQL js/redos).
+    for (let i = 0; i < 8; i++) {
+      const m = s.match(/^git\s+(?:-C|-c|--git-dir)(?:=|\s+)\S+\s+(?=clone\s)/i);
+      if (!m) break;
+      s = "git " + s.slice(m[0].length);
+    }
     const cloneMatch = s.match(/^(?:git\s+clone|gh\s+repo\s+clone)\s+(.+)$/i);
     if (cloneMatch) {
       const valueFlags = new Set(["--depth", "--branch", "-b", "--origin",
@@ -505,7 +517,9 @@ const GitGauntletCore = (() => {
       ". East: " + at(p.x + 1, p.y) + ". South: " + at(p.x, p.y + 1) +
       ". West: " + at(p.x - 1, p.y) + ". Hearts " + s.hearts +
       ". Artifacts left " + left + ", issues left " + foes +
-      ". Move with arrow keys or W A S D.";
+      ". Exit at column " + (s.exit.x + 1) + ", row " + (s.exit.y + 1) +
+      (questDone(s) ? " (open)." : " (locked until the quest is done).") +
+      " Move with arrow keys or W A S D.";
   }
 
   /* Scaled hearts can reach the twenties on a brutal repo; "♥×25"
@@ -644,7 +658,9 @@ const GitGauntletCore = (() => {
     const blobPaths = tree.tree
       .filter(t => t && t.type === "blob" && typeof t.path === "string" && t.path)
       .map(t => t.path);
-    const files = blobPaths.slice(0, 50000);
+    // Stride-sample across the whole tree: slicing first would keep
+    // only the alphabetically-first 50000 paths of a huge repo.
+    const files = sample(blobPaths, 50000);
     if (!files.length) {
       const submoduleOnly = tree.tree.some(t => t && t.type === "commit");
       const e = new Error(tree.truncated === true ? "truncated"
@@ -693,13 +709,12 @@ const GitGauntletCore = (() => {
       if (issueList.length < MAX_ENEMIES && issues.value.length >= 100) {
         const page2 = await optional(
           fetchJson(base + "/issues?state=open&per_page=100&page=2"));
-        if (page2.ok) {
+        if (page2.ok && Array.isArray(page2.value)) {
           issueList = issueList.concat(realIssues(page2.value));
-          if (issueList.length < MAX_ENEMIES
-              && Array.isArray(page2.value) && page2.value.length >= 100)
+          if (issueList.length < MAX_ENEMIES && page2.value.length >= 100)
             notes.push("Pull requests fill the first two issue pages, " +
               "so some open issues may be missing from this dungeon.");
-        } else if (page2.ok && !Array.isArray(page2.value)) {
+        } else if (page2.ok) {
           notes.push("More open issues may exist beyond the " +
             "pull-request-filled first page, but the second page " +
             "could not be read.");
@@ -939,11 +954,18 @@ async function fetchJson(url, outerSignal) {
 }
 let loadSeq = 0;  // only the latest load may replace the dungeon
 let loadAbort = null;  // aborting a superseded load saves rate limit
+function hideCancel() {
+  // Hiding the focused button drops focus to BODY; move it to the
+  // board first so keyboard play and screen-reader position survive.
+  if (document.activeElement === $("cancel-btn"))
+    $("game").focus({ preventScroll: true });
+  $("cancel-btn").hidden = true;
+}
 function cancelPendingLoad() {
   if (pendingRepo && !currentRepo) retryRepo = pendingRepo;
   shareSeq++; $("share-link").hidden = true;
   loadSeq++; pendingRepo = null;
-  $("game").removeAttribute("aria-busy"); $("cancel-btn").hidden = true;
+  $("game").removeAttribute("aria-busy"); hideCancel();
   if (loadAbort) { loadAbort.abort(); loadAbort = null; }
 }
 const focusDescriptor = () => {
@@ -955,8 +977,12 @@ async function loadRepo(owner, repo, focusBoard, pushHistory, bypassCache) {
   const ctrl = new AbortController(); loadAbort = ctrl;
   const seq = ++loadSeq;
   const focusAtRequest = focusDescriptor();
+  const inputAtRequest = $("repo-input").value;
   const mayFocus = () => focusBoard && document.hasFocus() &&
-    Core.shouldFocusBoard(focusAtRequest, focusDescriptor());
+    Core.shouldFocusBoard(focusAtRequest, focusDescriptor()) &&
+    // Typing the next repo while waiting must not lose the keyboard.
+    !(document.activeElement === $("repo-input") &&
+      $("repo-input").value !== inputAtRequest);
   pendingRepo = { owner, repo };  // share link copies what is loading, not the last dungeon
   $("game").setAttribute("aria-busy", "true"); $("cancel-btn").hidden = false;
   $("share-link").hidden = true;
@@ -966,7 +992,7 @@ async function loadRepo(owner, repo, focusBoard, pushHistory, bypassCache) {
   if (!bypassCache && loadCache.has(cacheKey)) {
     const cached = loadCache.get(cacheKey);
     pendingRepo = null; loadAbort = null;
-    $("game").removeAttribute("aria-busy"); $("cancel-btn").hidden = true;
+    $("game").removeAttribute("aria-busy"); hideCancel();
     $("repo-input").value = cached.shown.owner + "/" + cached.shown.repo;
     lastAlias = { from: { owner, repo }, to: cached.shown };
     start(cached.data, cached.shown, mayFocus());
@@ -986,7 +1012,7 @@ async function loadRepo(owner, repo, focusBoard, pushHistory, bypassCache) {
       url => fetchJson(url, ctrl.signal));
     if (seq !== loadSeq) return;
     pendingRepo = null; loadAbort = null;
-    $("game").removeAttribute("aria-busy"); $("cancel-btn").hidden = true;
+    $("game").removeAttribute("aria-busy"); hideCancel();
     const shown = canonical || { owner, repo };
     loadCache.set(cacheKey, { data, notes, shown });
     loadCache.set((shown.owner + "/" + shown.repo).toLowerCase(),
@@ -1010,7 +1036,7 @@ async function loadRepo(owner, repo, focusBoard, pushHistory, bypassCache) {
     if (seq !== loadSeq) return;  // aborted/superseded: stay silent
     pendingRepo = null; loadAbort = null;
     if (!currentRepo) retryRepo = { owner, repo };
-    $("game").removeAttribute("aria-busy"); $("cancel-btn").hidden = true;
+    $("game").removeAttribute("aria-busy"); hideCancel();
     $("share-link").hidden = true;
     if (currentData) {  // never destroy a dungeon in progress
       setStatus(Core.describeLoadError(err, owner, repo) +
@@ -1207,14 +1233,23 @@ window.addEventListener("popstate", () => {
   const st = Core.repoParamState(location.search);
   if (st.kind === "ok") {
     $("repo-input").value = st.repo.owner + "/" + st.repo.repo;
-    loadRepo(st.repo.owner, st.repo.repo, false);
+    if (window.self !== window.top &&
+        !loadCache.has((st.repo.owner + "/" + st.repo.repo).toLowerCase())) {
+      // History navigation in an embed must not spend visitor quota
+      // either; cached dungeons cost nothing and still load.
+      retryRepo = st.repo;
+      setStatus("Embedded view: press Enter dungeon to load " +
+        st.repo.owner + "/" + st.repo.repo + ".");
+    } else loadRepo(st.repo.owner, st.repo.repo, false);
   } else {
     cancelPendingLoad(); retryRepo = null; $("repo-input").value = "";
     start(Core.demoData(), null, false);
     document.title = "GitGauntlet — turn a public GitHub repo into a playable dungeon";
-    if (st.kind === "invalid")
+    if (st.kind === "invalid") {
+      safeReplaceUrl(Core.shareUrl(location.href));
       setStatus("That share link's repo parameter could not be read, " +
         "so this is the built-in demo repo.", true);
+    }
     else setStatus("");
   }
 });

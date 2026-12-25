@@ -16,6 +16,11 @@ Planned as 0.1.1; not yet tagged or released.
   **Cancel load** appears while a dungeon is loading.
 
 ### Fixed
+- Embedded copies no longer spend visitor quota via Back/Forward
+  either; typing the next repo during a load no longer loses the
+  keyboard when it finishes; hiding Cancel no longer drops focus.
+  Huge repos are sampled across the whole tree, and the
+  screen-reader board description names the exit position.
 - A failed or cancelled first load can be retried with **Reload
   repo** (it previously had no target while the demo was showing);
   Back/Forward reuses already-loaded dungeons instead of spending

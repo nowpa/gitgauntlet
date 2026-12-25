@@ -719,6 +719,11 @@ test("move messages carry position; page wires key gate and pad takeover", () =>
   assert.match(html, /retryRepo = null; \$\("repo-input"\)\.value = "";/);
   assert.match(html, /Cached copy from earlier this session/);
   assert.match(html, /while \(loadCache\.size > 20\)/);
+  assert.match(html, /function hideCancel\(\)/);
+  assert.match(html, /inputAtRequest/);
+  assert.match(html, /History navigation in an embed/);
+  assert.match(html, /const files = sample\(blobPaths, 50000\)/);
+  assert.match(Core.boardDescription(w), /Exit at column/);
   assert.match(html, /repo parameter could not be read/);
 });
 
