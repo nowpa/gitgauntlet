@@ -715,3 +715,39 @@ test("move messages carry position; page wires key gate and pad takeover", () =>
   assert.match(html, /already loaded — restarted without another API call/);
   assert.match(html, /repo parameter could not be read/);
 });
+
+test("oversized paste is rejected fast; long legal URL still parses", () => {
+  assert.equal(Core.parseRepoInput("x".repeat(5000)), null);
+  assert.equal(Core.parseRepoInput(
+    "git clone https://github.com/a/b.git " + "--depth 1 ".repeat(500)), null);
+  const long = "https://github.com/a/b/tree/main/" + "dir/".repeat(100) + "file.js";
+  assert.deepEqual(plain(Core.parseRepoInput(long)), {owner:"a", repo:"b"});
+  assert.deepEqual(plain(Core.parseRepoInput(
+    "git clone https://github.com/a/b.git --depth 1 --single-branch")),
+    {owner:"a", repo:"b"});
+});
+
+test("malformed branch and owner/repo cannot escape the API path", async () => {
+  const urls = [];
+  const fetchJson = async url => { urls.push(url);
+    if (url.includes("/git/trees/")) return { tree: [{type:"blob",path:"a.js"}] };
+    if (url.includes("/repos/")) return { default_branch: "../.." };
+    return []; };
+  await Core.loadRepoData("../../user", "x?y#z", fetchJson);
+  assert.ok(urls[0].includes("/repos/..%2F..%2Fuser/x%3Fy%23z"), urls[0]);
+  assert.ok(urls.some(u => u.includes("/git/trees/HEAD?recursive=1")), urls.join());
+});
+
+test("reserved sections reject, real owner community does not", () => {
+  for (const r of ["admin","logout","business","pages","site"])
+    assert.equal(Core.parseRepoInput(`https://github.com/${r}/foo`), null, r);
+  assert.deepEqual(plain(Core.parseRepoInput("community/foo")),
+    {owner:"community", repo:"foo"});
+  const w = Core.buildWorld({ name:"a/b", commits:0,
+    files:["a\u061cb.js", "ab.js", "\u206a"],
+    issues:[{number:1, title:"\u061c\u206a", labels:[]}] });
+  const names = w.artifacts.map(a => a.path);
+  assert.equal(new Set(names).size, names.length, names.join());
+  assert.ok(names.every(n => n.length > 0));
+  assert.equal(w.enemies[0].title, "untitled issue");
+});

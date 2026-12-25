@@ -108,6 +108,7 @@ const GitGauntletCore = (() => {
      first two path segments are the repo either way. Bare "a/b/c" stays
      rejected (ambiguous), and look-alike hosts (github.com.evil.com)
      never parse. Reserved github.com sections are not owners. */
+  // "community" is a real user, deliberately not reserved.
   const RESERVED_OWNERS = new Set(["about", "collections", "events",
     "explore", "features", "login", "marketplace", "notifications",
     "orgs", "pricing", "search", "settings", "signup", "sponsors",
@@ -116,9 +117,10 @@ const GitGauntletCore = (() => {
     "security", "api", "codespaces", "Muse", "stars", "watching",
     "apps", "blog", "changelog", "contact", "education", "help",
     "join", "sessions", "support", "gist", "developer", "developers",
-    "status", "raw", "home", "readme", "license", "assets", "static"]);
+    "status", "raw", "home", "readme", "license", "assets", "static",
+    "admin", "logout", "business", "pages", "site"]);
   function parseRepoInput(input) {
-    if (typeof input !== "string") return null;
+    if (typeof input !== "string" || input.length > 2048) return null;
     let s = input.replace(/[\u200b-\u200d\ufeff]/g, "")
       .replace(/\uFF0F/g, "/").trim()
       .replace(/^git\s+clone\s+(?:--?[A-Za-z][\w-]*(?:[= ]\S+)?\s+)*/i, "")
@@ -129,10 +131,10 @@ const GitGauntletCore = (() => {
     // "git clone <url> mydir": a trailing bare word after a URL is the
     // target directory, not part of the repo.
     s = s.replace(/^(\S*(?:github\.com|githubusercontent\.com)\S*)\s+\S+$/i, "$1");
-    // "git clone <url> --depth 1": flags after the URL are not the repo.
-    while (/\s--\S+(?:\s+[^\s-][^\s]*)?$/.test(s)
-           && /(?:github\.com|githubusercontent\.com)/i.test(s))
-      s = s.replace(/\s--\S+(?:\s+[^\s-][^\s]*)?$/, "");
+    // "git clone <url> --depth 1 --single-branch": flags after the
+    // URL are not the repo. One pass, not a rescan per flag.
+    if (/(?:github\.com|githubusercontent\.com)/i.test(s))
+      s = s.replace(/(?:\s--\S+(?:\s+[^\s-][^\s]*)?)+$/, "");
     if (!s) return null;
     let m = s.match(/^(?:git@|(?:ssh|git):\/\/(?:git@)?)(?:ssh\.)?github\.com(?::\d+)?[:/]([^/]+)\/([^/]+)\/?$/i)
       || s.match(/^(?:https?:)?\/\/(?:[^/@]+@)?(?:www\.)?github\.com(?::443)?\/([^/]+)\/([^/]+)(?:\/.*)?$/i)
@@ -312,7 +314,7 @@ const GitGauntletCore = (() => {
     const cleanText = v => String(v == null ? "" : v)
       .replace(/\n/g, "␊").replace(/\r/g, "␍").replace(/\t/g, "␉")
       .replace(/[\u0000-\u001f\u007f]/g, "␣")
-      .replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, "");
+      .replace(/[\u061c\u200b-\u200f\u202a-\u202e\u2066-\u206f\ufeff]/g, "");
     /* The locked exit is a wall until the quest is done, so it must
        not be the only passage to a quest tile (about 0.6% of seeds
        soft-locked that way). Pick the farthest free tile whose
@@ -329,11 +331,17 @@ const GitGauntletCore = (() => {
       }
       let idx = 0;
       const take = () => free[idx++];
-      artifacts = files.map(path => ({ path: cleanText(path), ...take(), taken: false }));
+      const seenNames = new Map();
+      artifacts = files.map(path => {
+        let name = cleanText(path) || "(unnamed file)";
+        const n = (seenNames.get(name) || 0) + 1; seenNames.set(name, n);
+        if (n > 1) name += " (" + n + ")";
+        return { path: name, ...take(), taken: false };
+      });
       enemies = issues.map(iss => ({
         number: iss.number,
-        title: cleanText(typeof iss.title === "string" && iss.title
-          ? iss.title : "untitled issue"),
+        title: cleanText(typeof iss.title === "string" ? iss.title : "")
+          || "untitled issue",
         hp: enemyHp(iss), maxHp: enemyHp(iss), ...take(), alive: true }));
       const rest = free.slice(idx).sort((a, b) =>
         (Math.abs(b.x - 1) + Math.abs(b.y - 1)) - (Math.abs(a.x - 1) + Math.abs(a.y - 1)));
@@ -496,16 +504,19 @@ const GitGauntletCore = (() => {
      disabled (410), a commits hiccup, or one rate-limited call must not
      throw away a dungeon that mostly loaded — those degrade to notes. */
   async function loadRepoData(owner, repo, fetchJson) {
-    const base = "https://api.github.com/repos/" + owner + "/" + repo;
+    const base = "https://api.github.com/repos/" +
+      encodeURIComponent(owner) + "/" + encodeURIComponent(repo);
     const meta = await fetchJson(base);
-    const branch = meta && typeof meta.default_branch === "string"
-      && meta.default_branch ? meta.default_branch : "HEAD";
+    const rawBranch = meta && typeof meta.default_branch === "string"
+      ? meta.default_branch : "";
+    const branch = rawBranch && !rawBranch.includes("..")
+      && !rawBranch.split("/").some(seg => seg === "." || seg === ".." || !seg)
+      && /^[A-Za-z0-9._\/-]+$/.test(rawBranch) ? rawBranch : "HEAD";
     const optional = p => p.then(value => ({ ok: true, value }),
                                  err => ({ ok: false, err }));
     const [tree, issues, commits] = await Promise.all([
       fetchJson(base + "/git/trees/" + branch.split("/")
-        .map(seg => seg === "." || seg === ".." ? seg.replace(/\./g, "%2E")
-                                                  : encodeURIComponent(seg))
+        .map(seg => encodeURIComponent(seg))
         .join("/") + "?recursive=1"),
       optional(fetchJson(base + "/issues?state=open&per_page=100")),
       optional(fetchJson(base + "/commits?per_page=30")),
