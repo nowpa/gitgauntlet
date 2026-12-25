@@ -658,3 +658,60 @@ test("legend hint wraps and swipe captures the pointer", () => {
   assert.match(html, /class="hint">Click the board/);
   assert.match(html, /setPointerCapture\(ev\.pointerId\)/);
 });
+
+test("broken ?repo= is distinguished from no parameter", () => {
+  assert.equal(Core.repoParamState("").kind, "none");
+  assert.equal(Core.repoParamState("?foo=1").kind, "none");
+  for (const bad of ["?repo=!!!", "?repo=", "?repo=onlyowner"])
+    assert.equal(Core.repoParamState(bad).kind, "invalid", bad);
+  for (const good of ["?repo=torvalds%2Flinux", "?REPO=torvalds%2Flinux",
+                      "?repo=torvalds%252Flinux", "?foo=1;repo=torvalds%2Flinux"])
+    assert.deepEqual(plain(Core.repoParamState(good).repo),
+      {owner:"torvalds", repo:"linux"}, good);
+});
+
+test("renamed and archived repos use the canonical name with a note", async () => {
+  const fetchJson = async url => {
+    if (url.endsWith("/repos/old/name"))
+      return { default_branch: "main", full_name: "fresh/name", archived: true };
+    if (url.includes("/git/trees/")) return { tree: [{type:"blob",path:"a.js"}] };
+    if (url.includes("/issues")) return [];
+    return [{sha:"x"}];
+  };
+  const { data, notes, canonical } = await Core.loadRepoData("old", "name", fetchJson);
+  assert.equal(data.name, "fresh/name");
+  assert.deepEqual(plain(canonical), {owner:"fresh", repo:"name"});
+  assert.match(notes.join(" "), /now lives at fresh\/name/);
+  assert.match(notes.join(" "), /archived/);
+});
+
+test("PR flood past two pages and control-char filenames are honest", async () => {
+  const prs = Array.from({length: 100}, (_, i) =>
+    ({ number: 1000 + i, title: "PR", labels: [], pull_request: {} }));
+  const fetchJson = async url => {
+    if (url.endsWith("/repos/a/b")) return { default_branch: "main" };
+    if (url.includes("/git/trees/")) return { tree: [{type:"blob",path:"a.js"}] };
+    if (url.includes("/issues")) return prs;
+    return [{sha:"x"}];
+  };
+  const { data, notes } = await Core.loadRepoData("a", "b", fetchJson);
+  assert.equal(data.issues.length, 0);
+  assert.match(notes.join(" "), /first two issue pages/);
+  const w = Core.buildWorld({ name:"a/b", commits:0, issues:[],
+    files:["foo\nbar.txt", "foobar.txt"] });
+  assert.notEqual(w.artifacts[0].path, w.artifacts[1].path);
+  assert.ok(w.artifacts.some(a => a.path.includes("␊")));
+});
+
+test("move messages carry position; page wires key gate and pad takeover", () => {
+  const w = Core.buildWorld(Core.demoData());
+  w.walls = ["2,1"];
+  assert.match(Core.move(w, 1, 0).message, /column 2, row 2/);
+  w.walls = [];
+  assert.match(Core.move(w, 1, 0).message, /Column 3, row 2/);
+  assert.match(html, /ev\.isComposing/);
+  assert.match(html, /ev\.repeat && now - lastKeyMoveAt < 120/);
+  assert.match(html, /btn\.setPointerCapture/);
+  assert.match(html, /already loaded — restarted without another API call/);
+  assert.match(html, /repo parameter could not be read/);
+});

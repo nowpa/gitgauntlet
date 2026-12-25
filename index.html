@@ -202,8 +202,24 @@ const GitGauntletCore = (() => {
       && String(pending.repo).toLowerCase() === String(repo).toLowerCase();
   }
   function repoFromSearch(search) {
-    const v = new URLSearchParams(search || "").get("repo");
-    return v ? parseRepoInput(v) : null;
+    const st = repoParamState(search);
+    return st.kind === "ok" ? st.repo : null;
+  }
+  /* A share link with a broken ?repo= must not silently pass the demo
+     off as the shared dungeon: distinguish "no parameter" (demo is
+     expected) from "parameter present but unreadable" (say so).
+     Tolerates ?REPO=, ";" separators, and double-encoded values. */
+  function repoParamState(search) {
+    const raw = String(search || "").replace(/^\?/, "").replace(/;/g, "&");
+    let value = null;
+    for (const [k, v] of new URLSearchParams(raw))
+      if (k.toLowerCase() === "repo") { value = v; break; }
+    if (value === null) return { kind: "none" };
+    let repo = parseRepoInput(value);
+    if (!repo && value.includes("%")) {
+      try { repo = parseRepoInput(decodeURIComponent(value)); } catch { /* invalid */ }
+    }
+    return repo ? { kind: "ok", repo } : { kind: "invalid", value };
   }
 
   function hashSeed(str) {
@@ -239,9 +255,10 @@ const GitGauntletCore = (() => {
   /* data: { name, files: [path...], issues: [{number,title,labels}], commits: number } */
   function buildWorld(data) {
     const rand = rng(hashSeed(String(data.name || "demo").toLowerCase())); // GitHub names are case-insensitive
-    const files = sample([...new Set(
-      (Array.isArray(data.files) ? data.files : [])
-        .filter(f => typeof f === "string" && f))].sort(), MAX_FILES);
+    let rawFiles = (Array.isArray(data.files) ? data.files : [])
+      .filter(f => typeof f === "string" && f);
+    if (rawFiles.length > 2000) rawFiles = sample(rawFiles, 2000);
+    const files = sample([...new Set(rawFiles)].sort(), MAX_FILES);
     const issues = sample(
       (Array.isArray(data.issues) ? data.issues : [])
         .filter(i => i && typeof i === "object" && !Array.isArray(i)
@@ -289,7 +306,9 @@ const GitGauntletCore = (() => {
        the log; strip bidi/control characters so they cannot visually
        spoof game messages. */
     const cleanText = v => String(v == null ? "" : v)
-      .replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, "");
+      .replace(/\n/g, "␊").replace(/\r/g, "␍").replace(/\t/g, "␉")
+      .replace(/[\u0000-\u001f\u007f]/g, "␣")
+      .replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, "");
     /* The locked exit is a wall until the quest is done, so it must
        not be the only passage to a quest tile (about 0.6% of seeds
        soft-locked that way). Pick the farthest free tile whose
@@ -394,7 +413,9 @@ const GitGauntletCore = (() => {
         || Math.abs(dx) + Math.abs(dy) !== 1) return state;
     const s = JSON.parse(JSON.stringify(state));
     const nx = s.player.x + dx, ny = s.player.y + dy;
-    if (s.walls.includes(nx + "," + ny)) { s.message = "A wall of legacy code blocks you."; return s; }
+    if (s.walls.includes(nx + "," + ny)) {
+      s.message = "A wall of legacy code blocks you at column " +
+        (s.player.x + 1) + ", row " + (s.player.y + 1) + "."; return s; }
     const enemy = s.enemies.find(e => e.alive && e.x === nx && e.y === ny);
     if (enemy) {
       enemy.hp -= s.attack;
@@ -422,7 +443,9 @@ const GitGauntletCore = (() => {
       s.status = "won"; s.xp += 50;
       s.message = "Dungeon cleared: " + s.name + " is yours. Final XP " + s.xp + ".";
     } else {
-      s.message = questDone(s) ? "Quest complete — head for the exit." : "Exploring " + s.name + "…";
+      s.message = (questDone(s) ? "Quest complete — head for the exit."
+        : "Exploring " + s.name + "…") + " Column " + (s.player.x + 1) +
+        ", row " + (s.player.y + 1) + ".";
     }
     return s;
   }
@@ -498,6 +521,14 @@ const GitGauntletCore = (() => {
                : submoduleOnly ? "submodule-only" : "empty"; throw e;
     }
     const notes = [];
+    const canonical = meta && typeof meta.full_name === "string"
+      ? parseRepoInput(meta.full_name) : null;
+    if (canonical && (canonical.owner.toLowerCase() !== owner.toLowerCase()
+        || canonical.repo.toLowerCase() !== repo.toLowerCase()))
+      notes.push("This repo now lives at " + canonical.owner + "/" +
+                 canonical.repo + "; the dungeon and share link use the new name.");
+    if (meta && meta.archived)
+      notes.push("This repo is archived (read-only on GitHub).");
     if (tree.truncated)
       notes.push("Huge repo: the dungeon was built from a partial file list.");
     let issueList = [];
@@ -513,7 +544,13 @@ const GitGauntletCore = (() => {
       if (issueList.length < MAX_ENEMIES && issues.value.length >= 100) {
         const page2 = await optional(
           fetchJson(base + "/issues?state=open&per_page=100&page=2"));
-        if (page2.ok) issueList = issueList.concat(realIssues(page2.value));
+        if (page2.ok) {
+          issueList = issueList.concat(realIssues(page2.value));
+          if (issueList.length < MAX_ENEMIES
+              && Array.isArray(page2.value) && page2.value.length >= 100)
+            notes.push("Pull requests fill the first two issue pages, " +
+              "so some open issues may be missing from this dungeon.");
+        }
       }
     } else
       notes.push(issues.err && issues.err.status === 410
@@ -527,8 +564,10 @@ const GitGauntletCore = (() => {
     else
       notes.push("Recent commits could not be loaded, so attack power is at its base."
         + rateLimitWhen(commits.err));
-    return { data: { name: owner + "/" + repo, files,
-                     issues: issueList, commits: commitCount }, notes };
+    const name = canonical ? canonical.owner + "/" + canonical.repo
+                           : owner + "/" + repo;
+    return { data: { name, files, issues: issueList,
+                     commits: commitCount }, notes, canonical };
   }
 
   /* Turn a load failure into something a stranger can act on, instead of
@@ -576,7 +615,7 @@ const GitGauntletCore = (() => {
   }
 
   return { parseRepoInput, shareQuery, shareUrl, keyMove, shouldMoveOnKey,
-           shouldFocusBoard, swipeMove, rateLimitWhen, isDuplicateLoad, repoFromSearch,
+           shouldFocusBoard, swipeMove, rateLimitWhen, isDuplicateLoad, repoFromSearch, repoParamState,
            hashSeed, sample, heartsLabel, boardDescription,
            enemyHp, buildWorld, move, questDone, demoData,
            loadRepoData, describeLoadError, MAX_FILES, MAX_ENEMIES };
@@ -626,8 +665,14 @@ function draw() {
     const b = document.createElement("b"); b.textContent = v; span.append(b);
     $("hud").append(span);
   }
-  $("log").textContent = state.message;
-  $("game").setAttribute("aria-label", Core.boardDescription(state));
+  const leftA = state.artifacts.filter(a => !a.taken).length;
+  const leftE = state.enemies.filter(e => e.alive).length;
+  const logText = state.message + " Artifacts left " + leftA +
+                  ", issues left " + leftE + ".";
+  if ($("log").textContent !== logText) $("log").textContent = logText;
+  const aria = Core.boardDescription(state);
+  if ($("game").getAttribute("aria-label") !== aria)
+    $("game").setAttribute("aria-label", aria);
 }
 function start(data, repo, focusBoard) {
   state = Core.buildWorld(data); currentRepo = repo || null;
@@ -692,13 +737,14 @@ async function loadRepo(owner, repo, focusBoard) {
   pendingRepo = { owner, repo };  // share link copies what is loading, not the last dungeon
   setStatus("Loading " + owner + "/" + repo + " from GitHub…");
   try {
-    const { data, notes } = await Core.loadRepoData(owner, repo,
+    const { data, notes, canonical } = await Core.loadRepoData(owner, repo,
       url => fetchJson(url, ctrl.signal));
     if (seq !== loadSeq) return;
     pendingRepo = null; loadAbort = null;
-    start(data, { owner, repo }, mayFocus());
+    const shown = canonical || { owner, repo };
+    start(data, shown, mayFocus());
     setStatus(notes.join(" "));
-    safeReplaceUrl(Core.shareUrl(location.href, owner, repo));
+    safeReplaceUrl(Core.shareUrl(location.href, shown.owner, shown.repo));
   } catch (err) {
     if (seq !== loadSeq) return;  // aborted/superseded: stay silent
     pendingRepo = null; loadAbort = null;
@@ -715,6 +761,13 @@ $("repo-form").addEventListener("submit", ev => {
     "for it (an issue or file page inside the repo works too).", true); return; }
   if (Core.isDuplicateLoad(pendingRepo, parsed.owner, parsed.repo)) {
     setStatus("Already loading " + parsed.owner + "/" + parsed.repo + "…"); return;
+  }
+  if (currentData && Core.isDuplicateLoad(currentRepo, parsed.owner, parsed.repo)) {
+    if (pendingRepo) cancelPendingLoad();
+    state = Core.buildWorld(currentData); draw();
+    setStatus(parsed.owner + "/" + parsed.repo +
+      " is already loaded — restarted without another API call.");
+    $("game").focus({ preventScroll: true }); return;
   }
   loadRepo(parsed.owner, parsed.repo, true);
 });
@@ -748,13 +801,20 @@ $("share-btn").addEventListener("click", async () => {
           setStatus("Copy the share link from the field below." + note);
           field.focus(); field.select(); }
 });
+let lastKeyMoveAt = 0;
 document.addEventListener("keydown", ev => {
   const t = ev.target;
-  if (!state || !Core.shouldMoveOnKey(t)) return;  // arrows scroll elsewhere
+  if (!state || ev.isComposing || ev.keyCode === 229) return;  // IME
+  if (!Core.shouldMoveOnKey(t)) return;  // arrows scroll elsewhere
   const m = Core.keyMove(ev.key, ev); if (!m) return;
-  ev.preventDefault(); state = Core.move(state, m[0], m[1]); draw();
+  ev.preventDefault();
+  const now = Date.now();
+  if (ev.repeat && now - lastKeyMoveAt < 120) return;  // OS repeat gate
+  lastKeyMoveAt = now;
+  state = Core.move(state, m[0], m[1]); draw();
 });
 const doMove = (dx, dy) => { if (state) { state = Core.move(state, dx, dy); draw(); } };
+const padStops = [];  // a second finger on another button takes over
 for (const btn of document.querySelectorAll("[data-move]")) {
   const [dx, dy] = btn.dataset.move.split(",").map(Number);
   let delay = null, repeat = null, suppressClickUntil = 0, activePointer = null;
@@ -766,15 +826,18 @@ for (const btn of document.querySelectorAll("[data-move]")) {
     delay = repeat = null;
     suppressClickUntil = Date.now() + 500;
   };
+  padStops.push(stop);
   btn.addEventListener("pointerdown", ev => {
     if (ev.button !== undefined && ev.button !== 0) return;
     if (activePointer !== null) return;  // second finger: no leaked timers
+    for (const other of padStops) if (other !== stop) other();
     activePointer = ev.pointerId;
+    try { btn.setPointerCapture(ev.pointerId); } catch { /* older browser */ }
     doMove(dx, dy); suppressClickUntil = Date.now() + 500;
     delay = setTimeout(() => { repeat = setInterval(() => doMove(dx, dy), 140); }, 400);
   });
-  for (const evName of ["pointerup", "pointercancel", "pointerleave"])
-    btn.addEventListener(evName, stop);
+  for (const evName of ["pointerup", "pointercancel"])
+    btn.addEventListener(evName, stop);  // capture keeps events on the button
   window.addEventListener("blur", () => stop());
   btn.addEventListener("contextmenu", ev => ev.preventDefault());  // long-press
   btn.addEventListener("click", () => {
@@ -794,10 +857,17 @@ $("game").addEventListener("pointerup", ev => {
   if (m) doMove(m[0], m[1]);
 });
 $("game").addEventListener("pointercancel", () => { swipeStart = null; });
-const fromUrl = Core.repoFromSearch(location.search);
-if (fromUrl) { $("repo-input").value = fromUrl.owner + "/" + fromUrl.repo;
-               loadRepo(fromUrl.owner, fromUrl.repo, false); }
-else start(Core.demoData(), null, false);
+const fromUrl = Core.repoParamState(location.search);
+if (fromUrl.kind === "ok") {
+  $("repo-input").value = fromUrl.repo.owner + "/" + fromUrl.repo.repo;
+  loadRepo(fromUrl.repo.owner, fromUrl.repo.repo, false);
+} else {
+  start(Core.demoData(), null, false);
+  if (fromUrl.kind === "invalid")
+    setStatus("That share link's repo parameter could not be read, " +
+      "so this is the built-in demo repo, not the shared dungeon. " +
+      "Check the link or type owner/repo above.", true);
+}
 </script>
 </body>
 </html>
