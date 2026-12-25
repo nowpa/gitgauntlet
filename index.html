@@ -41,7 +41,7 @@
            border:1px solid var(--line); border-radius:10px; image-rendering:pixelated;
            touch-action:pan-y pinch-zoom; }  /* horizontal swipe moves; vertical still scrolls */
   .pad { display:flex; gap:8px; justify-content:center; margin-top:12px; flex-wrap:wrap; }
-  @media (max-width:320px) { .pad button { width:48px; } .hud { font-size:.9rem; } }
+  @media (max-width:320px) { .hud { font-size:.9rem; } }
   .pad button { width:56px; height:48px; font-size:1.2rem;
                 touch-action:manipulation; user-select:none; -webkit-user-select:none; }
   #log { margin-top:14px; padding:12px 14px; background:var(--panel); overflow-wrap:anywhere;
@@ -52,6 +52,13 @@
   footer { color:var(--muted); font-size:.85rem; margin-top:28px; }
   a { color:var(--accent); text-decoration:underline; }
   @media (forced-colors: active) { canvas { forced-color-adjust:none; } }
+  @media (max-width:320px) { .pad button { width:48px; height:44px; } }
+  canvas[aria-busy="true"] { opacity:.55; }
+  @media print {
+    body { background:#fff; color:#000; }
+    form, .pad, footer, #share-link { display:none; }
+    .hud, #log { background:#fff; color:#000; border-color:#999; }
+  }
   @media (max-width:480px) { .legend span { white-space:normal; } }
 </style>
 </head>
@@ -69,6 +76,7 @@
     <button type="button" id="share-btn">Copy share link</button>
     <button type="button" id="restart-btn">Restart dungeon</button>
     <button type="button" id="reload-btn">Reload repo</button>
+    <button type="button" id="cancel-btn" hidden>Cancel load</button>
   </form>
   <p id="status" role="status"></p>
   <input id="share-link" type="text" readonly hidden aria-label="Share link">
@@ -515,7 +523,9 @@ const GitGauntletCore = (() => {
           (questDone(s) ? " Quest complete — head for the exit." : "");
       } else {
         s.hearts -= 1;
-        s.message = "Issue #" + enemy.number + " fights back (" + enemy.hp + " HP left). You lose a heart.";
+        s.message = "Issue #" + enemy.number + " fights back (" + enemy.hp +
+          " HP left). You lose a heart at column " + (s.player.x + 1) +
+          ", row " + (s.player.y + 1) + ".";
         if (s.hearts <= 0) { s.status = "lost"; s.message = "The backlog wins. Restart the dungeon to retry this repo."; }
       }
       return s;
@@ -523,7 +533,8 @@ const GitGauntletCore = (() => {
     if (nx === s.exit.x && ny === s.exit.y && !questDone(s)) {
       s.message = "The exit is locked: " +
         s.artifacts.filter(a => !a.taken).length + " artifact(s) and " +
-        s.enemies.filter(e => e.alive).length + " open issue(s) remain.";
+        s.enemies.filter(e => e.alive).length + " open issue(s) remain" +
+        " at column " + (s.player.x + 1) + ", row " + (s.player.y + 1) + ".";
       return s;
     }
     s.player = { x: nx, y: ny };
@@ -537,7 +548,8 @@ const GitGauntletCore = (() => {
       if (questDone(s)) s.message += " Quest complete — head for the exit.";
     } else if (nx === s.exit.x && ny === s.exit.y) {
       s.status = "won"; s.xp += 50;
-      s.message = "Dungeon cleared: " + s.name + " is yours. Final XP " + s.xp + ".";
+      s.message = "Dungeon cleared: " + s.name + " is yours at column " +
+        (nx + 1) + ", row " + (ny + 1) + ". Final XP " + s.xp + ".";
     } else {
       s.message = (questDone(s) ? "Quest complete — head for the exit."
         : "Exploring " + s.name + "…") + " Column " + (s.player.x + 1) +
@@ -653,6 +665,9 @@ const GitGauntletCore = (() => {
       notes.push("This repo is archived (read-only on GitHub).");
     if (meta && meta.disabled)
       notes.push("This repo is disabled on GitHub; what loaded may be stale.");
+    if (!rawBranch)
+      notes.push("The repo did not report a default branch, so the " +
+                 "dungeon was built from HEAD instead.");
     if (rawBranch && branch === "HEAD" && rawBranch !== "HEAD")
       notes.push("The default branch name could not be used safely, " +
                  "so the dungeon was built from HEAD instead.");
@@ -780,7 +795,7 @@ if (typeof module !== "undefined") module.exports = GitGauntletCore;
 const Core = GitGauntletCore;
 const $ = id => document.getElementById(id);
 let state = null, currentRepo = null, currentData = null, pendingRepo = null;
-let shareSeq = 0, shareWriteChain = null;
+let shareSeq = 0, shareWriteChain = null, lastAlias = null;
 const padStops = [];  // a second finger on another button takes over  // only the latest share click may update field/status
 
 function setStatus(text, isError) {
@@ -836,7 +851,13 @@ function draw() {
     $("log").textContent = logText; draw.announceRepeat = false;
   }
   else if (draw.announceRepeat
-           && Date.now() - (draw.lastAnnounceAt || 0) > 1000) {
+           && Date.now() - (draw.lastAnnounceAt || 0) <= 1000) {
+    clearTimeout(draw.trailingTimer);
+    draw.trailingTimer = setTimeout(() => {
+      draw.announceRepeat = true; draw();
+    }, 1000 - (Date.now() - (draw.lastAnnounceAt || 0)));
+  }
+  else if (draw.announceRepeat) {
     draw.announceRepeat = false; draw.lastAnnounceAt = Date.now();
     // Same message again (wall bump, locked exit): clear and reset
     // so the live region re-announces instead of staying silent.
@@ -909,14 +930,14 @@ let loadSeq = 0;  // only the latest load may replace the dungeon
 let loadAbort = null;  // aborting a superseded load saves rate limit
 function cancelPendingLoad() {
   loadSeq++; pendingRepo = null;
-  $("game").removeAttribute("aria-busy");
+  $("game").removeAttribute("aria-busy"); $("cancel-btn").hidden = true;
   if (loadAbort) { loadAbort.abort(); loadAbort = null; }
 }
 const focusDescriptor = () => {
   const el = document.activeElement;
   return !el || el === document.body ? "BODY" : (el.id || el.tagName);
 };
-async function loadRepo(owner, repo, focusBoard) {
+async function loadRepo(owner, repo, focusBoard, pushHistory) {
   if (loadAbort) loadAbort.abort();  // superseded: stop spending requests
   const ctrl = new AbortController(); loadAbort = ctrl;
   const seq = ++loadSeq;
@@ -924,26 +945,32 @@ async function loadRepo(owner, repo, focusBoard) {
   const mayFocus = () => focusBoard && document.hasFocus() &&
     Core.shouldFocusBoard(focusAtRequest, focusDescriptor());
   pendingRepo = { owner, repo };  // share link copies what is loading, not the last dungeon
-  $("game").setAttribute("aria-busy", "true");
+  $("game").setAttribute("aria-busy", "true"); $("cancel-btn").hidden = false;
   setStatus("Loading " + owner + "/" + repo + " from GitHub…");
   try {
     const { data, notes, canonical } = await Core.loadRepoData(owner, repo,
       url => fetchJson(url, ctrl.signal));
     if (seq !== loadSeq) return;
     pendingRepo = null; loadAbort = null;
-    $("game").removeAttribute("aria-busy");
+    $("game").removeAttribute("aria-busy"); $("cancel-btn").hidden = true;
     const shown = canonical || { owner, repo };
-    const typed = $("repo-input").value.trim().toLowerCase();
-    if (typed === (owner + "/" + repo).toLowerCase()
-        || typed === (shown.owner + "/" + shown.repo).toLowerCase())
+    lastAlias = { from: { owner, repo }, to: shown };
+    const typedParsed = Core.parseRepoInput($("repo-input").value);
+    if (typedParsed && Core.isDuplicateLoad(typedParsed, owner, repo)
+        || typedParsed && Core.isDuplicateLoad(typedParsed, shown.owner, shown.repo))
       $("repo-input").value = shown.owner + "/" + shown.repo;
+    document.title = "GitGauntlet — " + shown.owner + "/" + shown.repo;
     start(data, shown, mayFocus());
     setStatus(notes.join(" "));
-    safeReplaceUrl(Core.shareUrl(location.href, shown.owner, shown.repo));
+    const shareTarget = Core.shareUrl(location.href, shown.owner, shown.repo);
+    if (pushHistory) {
+      try { history.pushState(null, "", shareTarget); }
+      catch { safeReplaceUrl(shareTarget); }
+    } else safeReplaceUrl(shareTarget);
   } catch (err) {
     if (seq !== loadSeq) return;  // aborted/superseded: stay silent
     pendingRepo = null; loadAbort = null;
-    $("game").removeAttribute("aria-busy");
+    $("game").removeAttribute("aria-busy"); $("cancel-btn").hidden = true;
     $("share-link").hidden = true;
     if (currentData) {  // never destroy a dungeon in progress
       setStatus(Core.describeLoadError(err, owner, repo) +
@@ -969,14 +996,16 @@ $("repo-form").addEventListener("submit", ev => {
   if (Core.isDuplicateLoad(pendingRepo, parsed.owner, parsed.repo)) {
     setStatus("Already loading " + parsed.owner + "/" + parsed.repo + "…"); return;
   }
-  if (currentData && Core.isDuplicateLoad(currentRepo, parsed.owner, parsed.repo)) {
+  if (currentData && (Core.isDuplicateLoad(currentRepo, parsed.owner, parsed.repo)
+      || (lastAlias && Core.isDuplicateLoad(lastAlias.from, parsed.owner, parsed.repo)
+          && Core.isDuplicateLoad(currentRepo, lastAlias.to.owner, lastAlias.to.repo)))) {
     if (pendingRepo) cancelPendingLoad();
     state = Core.buildWorld(currentData); draw();
     setStatus(parsed.owner + "/" + parsed.repo +
       " is already loaded — restarted without another API call.");
     $("game").focus({ preventScroll: true }); return;
   }
-  loadRepo(parsed.owner, parsed.repo, true);
+  loadRepo(parsed.owner, parsed.repo, true, true);
 });
 $("restart-btn").addEventListener("click", () => {
   if (!currentData) return;
@@ -990,12 +1019,23 @@ $("restart-btn").addEventListener("click", () => {
 });
 $("reload-btn").addEventListener("click", () => {
   if (!currentRepo) { setStatus("Load a repo first — Reload fetches it fresh from GitHub."); return; }
+  if (Core.isDuplicateLoad(pendingRepo, currentRepo.owner, currentRepo.repo)) {
+    setStatus("Already loading " + currentRepo.owner + "/" + currentRepo.repo + "…");
+    return;
+  }
   loadRepo(currentRepo.owner, currentRepo.repo, true);
+});
+$("cancel-btn").addEventListener("click", () => {
+  if (!pendingRepo) return;
+  cancelPendingLoad();
+  $("share-link").hidden = true;
+  setStatus("Load cancelled — your current dungeon is unchanged.");
 });
 $("demo-btn").addEventListener("click", () => {
   shareSeq++;
   cancelPendingLoad();  // a repo load in flight must not replace the demo
   setStatus(""); start(Core.demoData(), null, true);
+  document.title = "GitGauntlet — turn a public GitHub repo into a playable dungeon";
   safeReplaceUrl(Core.shareUrl(location.href));
 });
 $("share-btn").addEventListener("click", async () => {
@@ -1010,13 +1050,15 @@ $("share-btn").addEventListener("click", async () => {
   const field = $("share-link");
   field.value = url; field.hidden = false;  // always selectable by hand
   const write = (shareWriteChain = (shareWriteChain || Promise.resolve())
-    .then(() => navigator.clipboard.writeText(url)));
+    .then(() => seq === shareSeq
+      ? navigator.clipboard.writeText(url)
+      : Promise.reject(Object.assign(new Error("stale share"), { stale: true }))));
   try { await write;
         if (seq === shareSeq) { setStatus("Share link copied: " + url + note);
           if (document.activeElement === $("share-btn")
               || document.activeElement === document.body)
             $("game").focus({ preventScroll: true }); } }
-  catch { if (seq !== shareSeq) return;
+  catch (err) { if (seq !== shareSeq || (err && err.stale)) return;
           setStatus("Copy the share link from the field below." + note);
           field.focus(); field.select(); }
 });
