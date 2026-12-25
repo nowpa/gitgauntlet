@@ -46,6 +46,7 @@
          border:1px solid var(--line); border-radius:10px; min-height:3em; }
   .legend { color:var(--muted); font-size:.9rem; margin-top:14px; }
   .legend span { margin-right:14px; white-space:nowrap; }
+  .legend span.hint { white-space:normal; }  /* long hint must wrap on phones */
   footer { color:var(--muted); font-size:.85rem; margin-top:28px; }
   a { color:var(--accent); }
 </style>
@@ -84,7 +85,7 @@
     <span><b style="color:#d29922">◆</b> file artifact</span>
     <span><b style="color:#f85149">✕</b> open issue</span>
     <span><b style="color:#58a6ff">▦</b> locked exit → <b style="color:#3fb950">▣</b> open exit (quest done)</span>
-    <span>Click the board, then move with arrow keys / WASD — or swipe
+    <span class="hint">Click the board, then move with arrow keys / WASD — or swipe
       the board sideways, or hold a direction button. Walk into an enemy to attack it.</span>
   </p>
   <footer>One HTML file. No build step, no account. Public repos are read through the
@@ -125,15 +126,20 @@ const GitGauntletCore = (() => {
     // "git clone <url> mydir": a trailing bare word after a URL is the
     // target directory, not part of the repo.
     s = s.replace(/^(\S*(?:github\.com|githubusercontent\.com)\S*)\s+\S+$/i, "$1");
+    // "git clone <url> --depth 1": flags after the URL are not the repo.
+    while (/\s--\S+(?:\s+[^\s-][^\s]*)?$/.test(s)
+           && /(?:github\.com|githubusercontent\.com)/i.test(s))
+      s = s.replace(/\s--\S+(?:\s+[^\s-][^\s]*)?$/, "");
     if (!s) return null;
-    const m = s.match(/^(?:git@|(?:ssh|git):\/\/(?:git@)?)(?:ssh\.)?github\.com(?::\d+)?[:/]([^/]+)\/([^/]+)\/?$/i)
-      || s.match(/^(?:https?:)?\/\/(?:www\.)?github\.com(?::443)?\/([^/]+)\/([^/]+)(?:\/.*)?$/i)
+    let m = s.match(/^(?:git@|(?:ssh|git):\/\/(?:git@)?)(?:ssh\.)?github\.com(?::\d+)?[:/]([^/]+)\/([^/]+)\/?$/i)
+      || s.match(/^(?:https?:)?\/\/(?:[^/@]+@)?(?:www\.)?github\.com(?::443)?\/([^/]+)\/([^/]+)(?:\/.*)?$/i)
       || s.match(/^(?:www\.)?github\.com\/([^/]+)\/([^/]+)(?:\/.*)?$/i)
       || s.match(/^https?:\/\/api\.github\.com\/repos\/([^/]+)\/([^/]+)(?:\/.*)?$/i)
       || s.match(/^https?:\/\/raw\.githubusercontent\.com\/([^/]+)\/([^/]+)(?:\/.*)?$/i)
-      || s.match(/^https?:\/\/(?!www\.)([A-Za-z0-9-]+)\.github\.io\/([^/]+)\/?$/i)
+      || s.match(/^(?:https?:\/\/)?(?!www\.)([A-Za-z0-9-]+)\.github\.io(?:\/([^/]+))?(?:\/.*)?$/i)
       || s.match(/^([^/\s]+)\s*\/\s*([^/\s]+)\/?$/);
     if (!m) return null;
+    if (!m[2]) m = [m[0], m[1], m[1] + ".github.io"];  // user Pages root
     const owner = m[1], repo = m[2].replace(/\.git$/i, "").replace(/\.+$/, "");
     if (owner.length > 39 || repo.length > 100
         || !/^[A-Za-z0-9](?:-?[A-Za-z0-9])*$/.test(owner)
@@ -485,8 +491,11 @@ const GitGauntletCore = (() => {
       .filter(t => t && t.type === "blob" && typeof t.path === "string" && t.path)
       .map(t => t.path);
     if (!files.length) {
-      const e = new Error(tree.truncated ? "truncated" : "empty");
-      e.kind = tree.truncated ? "too-big" : "empty"; throw e;
+      const submoduleOnly = tree.tree.some(t => t && t.type === "commit");
+      const e = new Error(tree.truncated ? "truncated"
+                          : submoduleOnly ? "submodule-only" : "empty");
+      e.kind = tree.truncated ? "too-big"
+               : submoduleOnly ? "submodule-only" : "empty"; throw e;
     }
     const notes = [];
     if (tree.truncated)
@@ -530,6 +539,9 @@ const GitGauntletCore = (() => {
     if (err && err.kind === "too-big")
       return name + " is too large to map from a truncated file " +
              "list; try a smaller repo.";
+    if (err && err.kind === "submodule-only")
+      return name + " contains only submodules, so there are no files " +
+             "here to turn into artifacts; try one of the submodule repos.";
     if (err && err.kind === "empty")
       return name + " has no files yet, so there is no dungeon to build.";
     if (err && err.kind === "bad-response")
@@ -773,6 +785,7 @@ for (const btn of document.querySelectorAll("[data-move]")) {
 let swipeStart = null;
 $("game").addEventListener("pointerdown", ev => {
   swipeStart = { x: ev.clientX, y: ev.clientY, id: ev.pointerId };
+  try { $("game").setPointerCapture(ev.pointerId); } catch { /* older browser */ }
 });
 $("game").addEventListener("pointerup", ev => {
   if (!swipeStart || ev.pointerId !== swipeStart.id) return;

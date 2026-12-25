@@ -21,7 +21,7 @@ Planned as 0.1.1; not yet tagged or released.
   is a no-op, superseded/cancelled loads abort instead of burning
   rate limit, and Restart cancels a pending load. Ghost API objects
   (issues without a number, commits without a SHA) are ignored.
-  Tests: 40.
+  Tests: 43.
 
 ## 0.1.0 - 2026-12-25
 

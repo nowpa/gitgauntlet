@@ -629,3 +629,32 @@ test("page wires abort, restart-cancel, share race and multi-touch guards", () =
   assert.match(html, /rel="icon"/);
   assert.match(html, /github\.com\/nowpa\/gitgauntlet\/issues/);
 });
+
+test("Pages URLs, clone flags and credentialed clone URLs parse", () => {
+  for (const [input, want] of [
+    ["https://nowpa.github.io/", {owner:"nowpa", repo:"nowpa.github.io"}],
+    ["https://nowpa.github.io/gitgauntlet/play", {owner:"nowpa", repo:"gitgauntlet"}],
+    ["nowpa.github.io/gitgauntlet", {owner:"nowpa", repo:"gitgauntlet"}],
+    ["git clone https://github.com/a/b.git --depth 1", {owner:"a", repo:"b"}],
+    ["https://user@github.com/a/b.git", {owner:"a", repo:"b"}],
+  ]) assert.deepEqual(plain(Core.parseRepoInput(input)), want, input);
+  assert.equal(Core.parseRepoInput("https://www.github.io/repo/"), null);
+});
+
+test("submodule-only repo is not reported as empty", async () => {
+  const fetchJson = async url => {
+    if (url.endsWith("/repos/a/b")) return { default_branch: "main" };
+    if (url.includes("/git/trees/")) return { tree: [{type:"commit", path:"sub"}] };
+    return [];
+  };
+  await assert.rejects(Core.loadRepoData("a", "b", fetchJson),
+    err => err.kind === "submodule-only");
+  assert.match(Core.describeLoadError({kind:"submodule-only"}, "a", "b"),
+    /only submodules/);
+});
+
+test("legend hint wraps and swipe captures the pointer", () => {
+  assert.match(html, /\.legend span\.hint \{ white-space:normal/);
+  assert.match(html, /class="hint">Click the board/);
+  assert.match(html, /setPointerCapture\(ev\.pointerId\)/);
+});
