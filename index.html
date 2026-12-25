@@ -24,7 +24,7 @@
   h1 .g { color:var(--accent); }
   .tagline { color:var(--muted); margin:0 0 20px; }
   form { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px; }
-  input { flex:1 1 280px; padding:10px 12px; border-radius:8px; border:1px solid var(--line);
+  input { flex:1 1 280px; min-width:0; padding:10px 12px; border-radius:8px; border:1px solid var(--line);
           background:var(--panel); color:var(--text); font-size:1rem; }
   button { padding:10px 16px; border-radius:8px; border:1px solid var(--line);
            background:var(--panel); color:var(--text); font-size:1rem; cursor:pointer; }
@@ -39,7 +39,7 @@
   .hud b { color:var(--gold); }
   canvas { display:block; width:100%; height:auto; background:#010409;
            border:1px solid var(--line); border-radius:10px; image-rendering:pixelated;
-           touch-action:pan-y; }  /* horizontal swipe moves; vertical still scrolls */
+           touch-action:pan-y pinch-zoom; }  /* horizontal swipe moves; vertical still scrolls */
   .pad { display:flex; gap:8px; justify-content:center; margin-top:12px; flex-wrap:wrap; }
   @media (max-width:320px) { .pad button { width:48px; } .hud { font-size:.9rem; } }
   .pad button { width:56px; height:48px; font-size:1.2rem;
@@ -50,7 +50,8 @@
   .legend span { margin-right:14px; white-space:nowrap; }
   .legend span.hint { white-space:normal; }  /* long hint must wrap on phones */
   footer { color:var(--muted); font-size:.85rem; margin-top:28px; }
-  a { color:var(--accent); }
+  a { color:var(--accent); text-decoration:underline; }
+  @media (forced-colors: active) { canvas { forced-color-adjust:none; } }
   @media (max-width:480px) { .legend span { white-space:normal; } }
 </style>
 </head>
@@ -136,7 +137,9 @@ const GitGauntletCore = (() => {
     // Clone commands, token by token: boolean flags, value flags,
     // "--", then the URL/repo; anything after it (directory, more
     // flags) is not part of the repo.
-    s = s.replace(/^git\s+(?:-C\s+\S+\s+|--git-dir(?:=|\s+)\S+\s+)+clone\s+/i, "git clone ");
+    s = s.replace(/^```[a-z]*\s*/i, "").replace(/\s*```$/, "")
+      .replace(/^["'](?=git\s+clone)/i, "").replace(/["']$/, "")
+      .replace(/^git\s+(?:-C\s+\S+\s+|-c\s+\S+\s+|--git-dir(?:=|\s+)\S+\s+)+clone\s+/i, "git clone ");
     const cloneMatch = s.match(/^(?:git\s+clone|gh\s+repo\s+clone)\s+(.+)$/i);
     if (cloneMatch) {
       const valueFlags = new Set(["--depth", "--branch", "-b", "--origin",
@@ -261,9 +264,10 @@ const GitGauntletCore = (() => {
       if (k.toLowerCase() === "repo") values.push(v);
     if (!values.length) return { kind: "none" };
     for (const value of values) {
-      let repo = parseRepoInput(value);
-      if (!repo && value.includes("%")) {
-        try { repo = parseRepoInput(decodeURIComponent(value)); } catch { /* invalid */ }
+      let repo = parseRepoInput(value), decoded = value;
+      for (let i = 0; !repo && decoded.includes("%") && i < 3; i++) {
+        try { decoded = decodeURIComponent(decoded); } catch { break; }
+        repo = parseRepoInput(decoded);
       }
       if (repo) return { kind: "ok", repo };
     }
@@ -293,7 +297,7 @@ const GitGauntletCore = (() => {
   function enemyHp(issue) {
     const raw = issue && Array.isArray(issue.labels) ? issue.labels.slice(0, 50) : [];
     const labels = raw.map(l => String(
-      typeof l === "string" ? l : (l && l.name) || "").toLowerCase());
+      typeof l === "string" ? l : (l && l.name) || "").slice(0, 100).toLowerCase());
     const word = w => labels.some(l =>
       new RegExp("(^|[^a-z])" + w + "([^a-z]|$)").test(l));
     return 2 + (word("bug") ? 1 : 0)
@@ -354,6 +358,7 @@ const GitGauntletCore = (() => {
        the log; strip bidi/control characters so they cannot visually
        spoof game messages. */
     const cleanText = v => String(v == null ? "" : v).slice(0, 300)
+      .replace(/[\uD800-\uDBFF]$/, "")
       .replace(/\n/g, "␊").replace(/\r/g, "␍").replace(/\t/g, "␉")
       .replace(/[\u0000-\u001f\u007f]/g, "␣")
       .replace(/[\u034f\u115f\u1160\u17b4\u180b-\u180f\u2028\u2029\u2061-\u2065\u2800\u3164\ufe00-\ufe0e\uffa0\ufff9-\ufffb]/g, "")
@@ -386,8 +391,10 @@ const GitGauntletCore = (() => {
       enemies = issues.map(iss => {
         const hp = enemyHp(iss);
         return { number: iss.number,
-          title: cleanText(typeof iss.title === "string" ? iss.title : "")
-            || "untitled issue",
+          title: (() => { const t = cleanText(
+              typeof iss.title === "string" ? iss.title : "");
+            return t.replace(/[\u200c\u200d\ufe0f\s]/g, "") ? t
+              : "untitled issue"; })(),
           hp, maxHp: hp, ...take(), alive: true };
       });
       const rest = free.slice(idx).sort((a, b) =>
@@ -596,7 +603,7 @@ const GitGauntletCore = (() => {
       ? meta.default_branch : "";
     const branch = rawBranch && !rawBranch.includes("..")
       && !rawBranch.split("/").some(seg => seg === "." || seg === ".." || !seg)
-      && /^[\p{L}\p{N}._\/-]+$/u.test(rawBranch) ? rawBranch : "HEAD";
+      && /^[\p{L}\p{N}._\/+@-]+$/u.test(rawBranch) ? rawBranch : "HEAD";
     const optional = p => p.then(value => ({ ok: true, value }),
                                  err => ({ ok: false, err }));
     const [tree, issues, commits] = await Promise.all([
@@ -611,9 +618,10 @@ const GitGauntletCore = (() => {
       if (meta && meta.archived) e.archived = true;
       throw e;
     }
-    const files = tree.tree.slice(0, 50000)
+    const blobPaths = tree.tree
       .filter(t => t && t.type === "blob" && typeof t.path === "string" && t.path)
       .map(t => t.path);
+    const files = blobPaths.slice(0, 50000);
     if (!files.length) {
       const submoduleOnly = tree.tree.some(t => t && t.type === "commit");
       const e = new Error(tree.truncated ? "truncated"
@@ -631,7 +639,10 @@ const GitGauntletCore = (() => {
       ? parseRepoInput(meta.full_name) : null;
     if (!canonical && meta && typeof meta.full_name === "string") {
       const parts = meta.full_name.split("/");
-      if (parts.length === 2 && parts.every(x => /^[A-Za-z0-9._-]+$/.test(x)))
+      if (parts.length === 2
+          && /^[A-Za-z0-9](?:-?[A-Za-z0-9])*$/.test(parts[0])
+          && /^[A-Za-z0-9._-]+$/.test(parts[1])
+          && parts[1] !== "." && parts[1] !== "..")
         canonical = { owner: parts[0], repo: parts[1] };
     }
     if (canonical && (canonical.owner.toLowerCase() !== owner.toLowerCase()
@@ -645,11 +656,11 @@ const GitGauntletCore = (() => {
     if (rawBranch && branch === "HEAD" && rawBranch !== "HEAD")
       notes.push("The default branch name could not be used safely, " +
                  "so the dungeon was built from HEAD instead.");
-    if (tree.truncated)
+    if (tree.truncated || blobPaths.length > files.length)
       notes.push("Huge repo: the dungeon was built from a partial file list.");
     let issueList = [];
     const seenIssueNumbers = new Set();
-    const realIssues = list => (Array.isArray(list) ? list : [])
+    const realIssues = list => (Array.isArray(list) ? list.slice(0, 200) : [])
       .filter(i => i && typeof i === "object" && !Array.isArray(i)
                    && !i.pull_request
                    && Number.isInteger(i.number) && i.number > 0
@@ -719,6 +730,12 @@ const GitGauntletCore = (() => {
       if (err.retryAfter >= 0 || status === 429)
         return "GitHub is temporarily throttling requests from " +
                "this network (secondary rate limit)." + rateLimitWhen(err);
+      if (err.apiMessage && /SAML/i.test(err.apiMessage))
+        return "GitHub requires SAML SSO authorization for this " +
+               "organization (403), so this page cannot load " + name + ".";
+      if (err.apiMessage && /abuse|secondary/i.test(err.apiMessage))
+        return "GitHub is temporarily throttling requests from " +
+               "this network (abuse detection)." + rateLimitWhen(err);
       return "GitHub refused the request (403) — the repo may be " +
              "private or access-restricted.";
     }
@@ -815,6 +832,7 @@ function draw() {
                   ". Artifacts left " + leftA +
                   ", issues left " + leftE + ".";
   if ($("log").textContent !== logText) {
+    draw.logGen = (draw.logGen || 0) + 1;
     $("log").textContent = logText; draw.announceRepeat = false;
   }
   else if (draw.announceRepeat
@@ -869,6 +887,9 @@ async function fetchJson(url, outerSignal) {
       e.rateLimitRemaining = num("x-ratelimit-remaining");
       e.rateLimitReset = num("x-ratelimit-reset");
       const ra = r.headers.get("retry-after");
+      try { const body = await r.clone().json();
+            if (body && typeof body.message === "string")
+              e.apiMessage = body.message.slice(0, 200); } catch { /* no body */ }
       e.retryAfter = ra === null ? undefined
         : isNaN(Number(ra))
           ? (isNaN(Date.parse(ra)) ? undefined
@@ -888,6 +909,7 @@ let loadSeq = 0;  // only the latest load may replace the dungeon
 let loadAbort = null;  // aborting a superseded load saves rate limit
 function cancelPendingLoad() {
   loadSeq++; pendingRepo = null;
+  $("game").removeAttribute("aria-busy");
   if (loadAbort) { loadAbort.abort(); loadAbort = null; }
 }
 const focusDescriptor = () => {
@@ -902,12 +924,14 @@ async function loadRepo(owner, repo, focusBoard) {
   const mayFocus = () => focusBoard && document.hasFocus() &&
     Core.shouldFocusBoard(focusAtRequest, focusDescriptor());
   pendingRepo = { owner, repo };  // share link copies what is loading, not the last dungeon
+  $("game").setAttribute("aria-busy", "true");
   setStatus("Loading " + owner + "/" + repo + " from GitHub…");
   try {
     const { data, notes, canonical } = await Core.loadRepoData(owner, repo,
       url => fetchJson(url, ctrl.signal));
     if (seq !== loadSeq) return;
     pendingRepo = null; loadAbort = null;
+    $("game").removeAttribute("aria-busy");
     const shown = canonical || { owner, repo };
     const typed = $("repo-input").value.trim().toLowerCase();
     if (typed === (owner + "/" + repo).toLowerCase()
@@ -919,6 +943,8 @@ async function loadRepo(owner, repo, focusBoard) {
   } catch (err) {
     if (seq !== loadSeq) return;  // aborted/superseded: stay silent
     pendingRepo = null; loadAbort = null;
+    $("game").removeAttribute("aria-busy");
+    $("share-link").hidden = true;
     if (currentData) {  // never destroy a dungeon in progress
       setStatus(Core.describeLoadError(err, owner, repo) +
                 (currentRepo ? " Your current dungeon is unchanged."
@@ -956,7 +982,7 @@ $("restart-btn").addEventListener("click", () => {
   if (!currentData) return;
   shareSeq++;
   if (pendingRepo) {  // restart means "stay here": cancel the load
-    cancelPendingLoad();
+    cancelPendingLoad(); $("share-link").hidden = true;
     setStatus("Load cancelled — restarting the current dungeon.");
   }
   state = Core.buildWorld(currentData); draw();  // same seed, no API call
@@ -1035,10 +1061,15 @@ for (const btn of document.querySelectorAll("[data-move]")) {
   btn.addEventListener("contextmenu", ev => ev.preventDefault());  // long-press
   btn.addEventListener("click", ev => {
     if (ev.detail > 0 && Date.now() < suppressClickUntil) return;  // pointer already moved
-    doMove(dx, dy);  // keyboard activation (Enter/Space)
-    $("game").focus({ preventScroll: true });  // arrows work next
+    doMove(dx, dy);  // keyboard activation: keep focus for repeat Enter
   });
 }
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) for (const stop of padStops) stop();
+});
+window.addEventListener("pagehide", () => {
+  for (const stop of padStops) stop();
+});
 let swipeStart = null;
 const swipePointers = new Set();
 $("game").addEventListener("pointerdown", ev => {
@@ -1054,9 +1085,17 @@ $("game").addEventListener("pointerup", ev => {
   swipeStart = null;
   if (m) doMove(m[0], m[1]);
 });
+$("game").addEventListener("lostpointercapture", ev => {
+  swipePointers.delete(ev.pointerId);
+});
 $("game").addEventListener("pointercancel", ev => {
   swipePointers.delete(ev.pointerId);
   if (swipeStart && ev.pointerId === swipeStart.id) swipeStart = null;
+});
+window.addEventListener("popstate", () => {
+  const st = Core.repoParamState(location.search);
+  if (st.kind === "ok") loadRepo(st.repo.owner, st.repo.repo, false);
+  else { cancelPendingLoad(); start(Core.demoData(), null, false); }
 });
 const fromUrl = Core.repoParamState(location.search);
 if (fromUrl.kind === "ok") {

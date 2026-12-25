@@ -718,8 +718,9 @@ test("move messages carry position; page wires key gate and pad takeover", () =>
 
 test("oversized paste is rejected fast; long legal URL still parses", () => {
   assert.equal(Core.parseRepoInput("x".repeat(5000)), null);
-  assert.equal(Core.parseRepoInput(
-    "git clone https://github.com/a/b.git " + "--depth 1 ".repeat(2000)), null);
+  assert.deepEqual(plain(Core.parseRepoInput(
+    "git clone https://github.com/a/b.git " + "--depth 1 ".repeat(2000))),
+    {owner:"a", repo:"b"});  // deep-path truncation still finds the repo
   assert.deepEqual(plain(Core.parseRepoInput(
     "git clone https://github.com/a/b.git " + "--depth 1 ".repeat(100))),
     {owner:"a", repo:"b"});
@@ -736,8 +737,10 @@ test("malformed branch and owner/repo cannot escape the API path", async () => {
     if (url.includes("/git/trees/")) return { tree: [{type:"blob",path:"a.js"}] };
     if (url.includes("/repos/")) return { default_branch: "../.." };
     return []; };
-  await Core.loadRepoData("../../user", "x?y#z", fetchJson);
-  assert.ok(urls[0].includes("/repos/..%2F..%2Fuser/x%3Fy%23z"), urls[0]);
+  await assert.rejects(Core.loadRepoData("../../user", "x?y#z", fetchJson),
+    err => err.kind === "invalid-name");
+  assert.equal(urls.length, 0);
+  await Core.loadRepoData("a", "b", fetchJson);
   assert.ok(urls.some(u => u.includes("/git/trees/HEAD?recursive=1")), urls.join());
 });
 
@@ -785,8 +788,9 @@ test("dot-segment owner/repo and new reserved sections cannot escape", async () 
     if (url.includes("/git/trees/")) return { tree: [{type:"blob",path:"a.js"}] };
     if (url.includes("/issues") || url.includes("/commits")) return [];
     return { default_branch: "main" }; };
-  await Core.loadRepoData("..", "..", fetchJson);
-  assert.ok(urls[0].includes("/repos/%2E%2E/%2E%2E"), urls[0]);
+  await assert.rejects(Core.loadRepoData("..", "..", fetchJson),
+    err => err.kind === "invalid-name");
+  assert.equal(urls.length, 0);
   for (const r of ["staff","auth","oauth","billing"])
     assert.equal(Core.parseRepoInput(`https://github.com/${r}/foo`), null, r);
   assert.match(html, /Content-Security-Policy/);
