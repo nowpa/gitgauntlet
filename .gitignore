@@ -1,0 +1,13 @@
+node_modules/
+.DS_Store
+__pycache__/
+*.pyc
+.env
+*.pem
+*.key
+# Internal working notes, never published
+QUEUE.md
+# Local release packages (published as Release assets instead)
+gitgauntlet-*.zip
+gitgauntlet-*.zip.sha256
+_site/

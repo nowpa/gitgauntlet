@@ -1,0 +1,91 @@
+# Changelog
+
+## Unreleased
+
+## 0.1.0 - 2026-12-25
+
+First release. Play online at https://nowpa.github.io/gitgauntlet/
+or open the single `index.html` locally.
+
+- Accessibility: the board's screen-reader label now describes your
+  position, neighbouring tiles, and what is left; walls meet 3:1
+  contrast; the exit changes glyph (▦ → ▣) when it opens, not just
+  colour. Long file paths and issue titles wrap instead of breaking
+  the layout on narrow screens.
+- Fixed a rare soft-lock (~0.005% of seeds): a small quest in a
+  boxed-in spawn could leave no legal exit tile; generation now
+  carves another wall and re-places instead of sealing the dungeon.
+  More paste forms parse (ssh ports, `git clone --depth 1 <url>
+  <dir>`, Markdown titles, trailing sentence punctuation); more
+  reserved github.com sections are rejected up front. Malformed API
+  shapes (non-string branch, empty paths, phantom issues) degrade
+  instead of throwing or inventing enemies; bidi/control characters
+  are stripped from issue titles and file paths. Tests: 31.
+
+- Fixed soft-locked dungeons: the locked exit could seal the only
+  passage to a quest tile (~0.6% of seeds), making the dungeon
+  mathematically unwinnable despite the claim. Exit placement now
+  requires every artifact reachable and every enemy attackable
+  without stepping on the locked exit (800-seed sweep test).
+- Default branches containing `/` (e.g. `release/1.0`) keep their
+  slashes in the tree URL. More paste forms parse (ssh/git URLs,
+  clone commands, Markdown links, api/raw/Pages URLs, full-width
+  slash); reserved github.com sections are rejected up front.
+- Malformed API data degrades instead of throwing; label HP uses
+  word boundaries (`type: bug` counts, `insecurity` does not);
+  truncated-tree empty results say "too large", not "no files".
+- Restart button (same seed, no API call), single aria-live region.
+  Tests: 27.
+
+- Honesty pass: "any public GitHub repository" (private/empty repos
+  fall back to the demo), the deterministic claim now says wall
+  layout (contents reflect the repo at load time), and the layout
+  seed is case-insensitive like GitHub names. README gained an
+  honest comparison table and fuller known limitations.
+
+- Dungeons are now winnable in combat, not just layout: a quiet repo
+  (attack 1) with 8 open issues dealt 8 counter-hits against 5 hearts
+  plus at most 3 artifact heals, so it was mathematically unwinnable
+  despite the README's "winnable by construction". Hearts now scale
+  past the total counter-hit damage (already-winnable dungeons keep
+  5), and the HUD shows large heart counts as `♥×N`.
+- Tests: 22 (added combat-math cases for the hardest combinations).
+
+- First-contact fixes: pasting a GitHub URL from inside a repo (an
+  issue, file, or pull-request page, with or without the scheme) now
+  loads that repo instead of being rejected by a message that told you
+  to paste a GitHub URL; look-alike hosts and reserved github.com
+  sections still do not parse. Share links copied from a locally opened
+  `index.html` no longer start with `null` (the `file://` origin), and
+  the status line says when a link points at a local file. Updating
+  `?repo=` can no longer throw a loaded dungeon back to the demo on
+  browsers that reject `replaceState` for local files. Movement keys no
+  longer hijack Ctrl/Cmd/Alt shortcuts, and the board no longer steals
+  focus (and scroll position) on first load.
+- Tests: 21 (added first-contact paste, share-URL, and shortcut cases).
+
+- Loading degrades gracefully instead of all-or-nothing: a repo with
+  issues disabled (410) or a failing commits call still builds its
+  dungeon, with a note saying what is missing. When the repo itself
+  cannot load, the status line now says why and what to do — rate
+  limit (with reset time), not found/private, empty, offline, or
+  timed out (requests time out after 10s instead of hanging on
+  "Loading…") — instead of a bare "GitHub API 403". A slower earlier
+  load can no longer overwrite a newer dungeon or the demo.
+- Tests: 18 (added fake-GitHub load tests: partial degradation,
+  empty/not-found failure, error-message classification).
+- Fixed unwinnable dungeons: random walls could box the spawn into a
+  few tiles (about 1 in 300 repo names), leaving artifacts and enemies
+  unplaced. Generation now carves interior walls until everything fits
+  on reachable tiles, as the README always claimed.
+- Non-cardinal moves (diagonal, zero, multi-tile) are ignored by the
+  game core.
+- Tests: 14 (added a 500-name seed sweep, empty/malformed repo data,
+  non-cardinal moves, and a solver that plays the demo dungeon to a
+  win). README gained an honest Known limitations section.
+
+- Initial MVP: single-file `index.html` that turns a public GitHub repo
+  into a playable dungeon via the REST API — files are artifacts, open
+  issues are enemies, recent commits set attack power; deterministic
+  seeded map, `?repo=` share links, built-in demo repo fallback when
+  the API is unreachable or rate-limited. 10 tests.

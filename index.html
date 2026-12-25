@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GitGauntlet — turn any public GitHub repo into a playable dungeon</title>
+<meta name="description" content="Enter a GitHub repository and play it: files are artifacts, open issues are enemies, commits are your power. One HTML file, no build step.">
+<style>
+  :root { color-scheme: dark; --bg:#0d1117; --panel:#161b22; --line:#30363d;
+          --text:#e6edf3; --muted:#8b949e; --accent:#3fb950; --danger:#f85149; --gold:#d29922; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+         background:var(--bg); color:var(--text); }
+  main { max-width:880px; margin:0 auto; padding:24px 16px 48px; }
+  h1 { margin:0 0 4px; font-size:2rem; letter-spacing:-.02em; }
+  h1 .g { color:var(--accent); }
+  .tagline { color:var(--muted); margin:0 0 20px; }
+  form { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px; }
+  input { flex:1 1 280px; padding:10px 12px; border-radius:8px; border:1px solid var(--line);
+          background:var(--panel); color:var(--text); font-size:1rem; }
+  button { padding:10px 16px; border-radius:8px; border:1px solid var(--line);
+           background:var(--panel); color:var(--text); font-size:1rem; cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#04140a; font-weight:600; }
+  button:hover { filter:brightness(1.15); }
+  #status { min-height:1.5em; color:var(--muted); margin:4px 0 12px; overflow-wrap:anywhere; }
+  #status.error { color:var(--danger); }
+  .hud { display:flex; gap:16px; flex-wrap:wrap; padding:10px 14px; margin-bottom:12px; overflow-wrap:anywhere;
+         background:var(--panel); border:1px solid var(--line); border-radius:10px; }
+  .hud b { color:var(--gold); }
+  canvas { display:block; width:100%; height:auto; background:#010409;
+           border:1px solid var(--line); border-radius:10px; image-rendering:pixelated; }
+  .pad { display:flex; gap:8px; justify-content:center; margin-top:12px; }
+  .pad button { width:56px; height:48px; font-size:1.2rem; }
+  #log { margin-top:14px; padding:12px 14px; background:var(--panel); overflow-wrap:anywhere;
+         border:1px solid var(--line); border-radius:10px; min-height:3em; }
+  .legend { color:var(--muted); font-size:.9rem; margin-top:14px; }
+  .legend span { margin-right:14px; white-space:nowrap; }
+  footer { color:var(--muted); font-size:.85rem; margin-top:28px; }
+  a { color:var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <h1><span class="g">Git</span>Gauntlet</h1>
+  <p class="tagline">Turn any public GitHub repository into a playable dungeon.
+     Files are artifacts, open issues are enemies, commits are your power.</p>
+
+  <form id="repo-form">
+    <input id="repo-input" type="text" placeholder="owner/repo or a GitHub URL  (e.g. torvalds/linux)"
+           autocomplete="off" spellcheck="false" aria-label="GitHub repository">
+    <button class="primary" type="submit">Enter dungeon</button>
+    <button type="button" id="demo-btn">Play demo repo</button>
+    <button type="button" id="share-btn">Copy share link</button>
+    <button type="button" id="restart-btn">Restart dungeon</button>
+  </form>
+  <p id="status" role="status"></p>
+
+  <div class="hud" id="hud"></div>
+  <canvas id="game" width="800" height="600" tabindex="0" role="img"
+          aria-label="Game board. Use arrow keys or W A S D to move.">Game board: use arrow keys or W A S D to move.</canvas>
+
+  <div class="pad" role="group" aria-label="Touch controls">
+    <button data-move="-1,0" aria-label="Move left">←</button>
+    <button data-move="0,-1" aria-label="Move up">↑</button>
+    <button data-move="0,1" aria-label="Move down">↓</button>
+    <button data-move="1,0" aria-label="Move right">→</button>
+  </div>
+
+  <div id="log" aria-live="polite"></div>
+  <p class="legend">
+    <span><b style="color:#3fb950">@</b> you</span>
+    <span><b style="color:#d29922">◆</b> file artifact</span>
+    <span><b style="color:#f85149">✕</b> open issue</span>
+    <span><b style="color:#58a6ff">▦</b> locked exit → <b style="color:#3fb950">▣</b> open exit (quest done)</span>
+    <span>Move with arrow keys / WASD. Walk into an enemy to attack it.</span>
+  </p>
+  <footer>One HTML file. No build step, no account. Public repos are read through the
+    GitHub REST API from your browser; if that fails, a built-in demo repo loads instead.</footer>
+</main>
+
+<script id="core">
+"use strict";
+/* Pure game core: no DOM, no network. tests/core.test.mjs extracts and runs this. */
+const GitGauntletCore = (() => {
+  const WIDTH = 20, HEIGHT = 15, MAX_FILES = 12, MAX_ENEMIES = 8;
+
+  /* What a stranger actually pastes: "owner/repo", the repo URL, or a
+     URL from inside the repo (an issue, a file, a pull request) — the
+     first two path segments are the repo either way. Bare "a/b/c" stays
+     rejected (ambiguous), and look-alike hosts (github.com.evil.com)
+     never parse. Reserved github.com sections are not owners. */
+  const RESERVED_OWNERS = new Set(["about", "collections", "events",
+    "explore", "features", "login", "marketplace", "notifications",
+    "orgs", "pricing", "search", "settings", "signup", "sponsors",
+    "topics", "trending", "users", "pulls", "new", "issues",
+    "dashboard", "organizations", "account", "enterprise",
+    "security", "api", "codespaces", "Muse", "stars", "watching",
+    "apps", "blog", "changelog", "contact", "education", "help",
+    "join", "sessions", "support"]);
+  function parseRepoInput(input) {
+    if (typeof input !== "string") return null;
+    let s = input.replace(/[\u200b-\u200d\ufeff]/g, "")
+      .replace(/\uFF0F/g, "/").trim()
+      .replace(/^git\s+clone\s+(?:--?[A-Za-z][\w-]*(?:[= ]\S+)?\s+)*/i, "")
+      .replace(/^gh\s+repo\s+clone\s+/i, "")
+      .replace(/^\[[^\]]*\]\((\S+)(?:\s+"[^"]*")?\)$/, "$1")
+      .replace(/^[<"'`(\[]+|[>"'`\])]+$/g, "")
+      .replace(/[,;.!]+$/, "").replace(/[?#].*$/, "");
+    // "git clone <url> mydir": a trailing bare word after a URL is the
+    // target directory, not part of the repo.
+    s = s.replace(/^(\S*(?:github\.com|githubusercontent\.com)\S*)\s+\S+$/i, "$1");
+    if (!s) return null;
+    const m = s.match(/^(?:git@|(?:ssh|git):\/\/(?:git@)?)(?:ssh\.)?github\.com(?::\d+)?[:/]([^/]+)\/([^/]+)\/?$/i)
+      || s.match(/^(?:https?:)?\/\/(?:www\.)?github\.com(?::443)?\/([^/]+)\/([^/]+)(?:\/.*)?$/i)
+      || s.match(/^(?:www\.)?github\.com\/([^/]+)\/([^/]+)(?:\/.*)?$/i)
+      || s.match(/^https?:\/\/api\.github\.com\/repos\/([^/]+)\/([^/]+)(?:\/.*)?$/i)
+      || s.match(/^https?:\/\/raw\.githubusercontent\.com\/([^/]+)\/([^/]+)(?:\/.*)?$/i)
+      || s.match(/^https?:\/\/(?!www\.)([A-Za-z0-9-]+)\.github\.io\/([^/]+)\/?$/i)
+      || s.match(/^([^/\s]+)\s*\/\s*([^/\s]+)\/?$/);
+    if (!m) return null;
+    const owner = m[1], repo = m[2].replace(/\.git$/i, "").replace(/\.+$/, "");
+    if (owner.length > 39 || repo.length > 100
+        || !/^[A-Za-z0-9](?:-?[A-Za-z0-9])*$/.test(owner)
+        || RESERVED_OWNERS.has(owner.toLowerCase())
+        || !/^[A-Za-z0-9._-]+$/.test(repo) || !/[A-Za-z0-9]/.test(repo))
+      return null;
+    return { owner, repo };
+  }
+
+  function shareQuery(owner, repo) {
+    return "?repo=" + encodeURIComponent(owner + "/" + repo);
+  }
+  /* Build the share URL from the page's own href, not location.origin:
+     opened as a local file (the README's first instruction) origin is
+     the string "null", which used to produce "null/Users/.../index.html"
+     links. Stripping any old query/hash also keeps re-shares clean. */
+  function shareUrl(href, owner, repo) {
+    const base = String(href || "").replace(/[?#].*$/, "");
+    return base + (owner && repo ? shareQuery(owner, repo) : "");
+  }
+  /* Arrow/WASD movement, without hijacking browser shortcuts:
+     Ctrl/Cmd+A, Alt+Arrow (back), etc. must keep their meaning. */
+  function keyMove(key, mods) {
+    if (mods && (mods.ctrlKey || mods.metaKey || mods.altKey)) return null;
+    const moves = { ArrowUp:[0,-1], ArrowDown:[0,1], ArrowLeft:[-1,0],
+      ArrowRight:[1,0], w:[0,-1], s:[0,1], a:[-1,0], d:[1,0],
+      W:[0,-1], S:[0,1], A:[-1,0], D:[1,0] };
+    return Object.hasOwn(moves, key) ? moves[key].slice() : null;
+  }
+  function repoFromSearch(search) {
+    const v = new URLSearchParams(search || "").get("repo");
+    return v ? parseRepoInput(v) : null;
+  }
+
+  function hashSeed(str) {
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return h >>> 0;
+  }
+  function rng(seed) {
+    let a = seed >>> 0;
+    return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  }
+
+  /* Evenly sample up to `cap` items so huge repos still map to one dungeon. */
+  function sample(items, cap) {
+    if (items.length <= cap) return items.slice();
+    const out = [], step = items.length / cap;
+    for (let i = 0; i < cap; i++) out.push(items[Math.floor(i * step)]);
+    return out;
+  }
+
+  function enemyHp(issue) {
+    const raw = issue && Array.isArray(issue.labels) ? issue.labels : [];
+    const labels = raw.map(l => String(
+      typeof l === "string" ? l : (l && l.name) || "").toLowerCase());
+    const word = w => labels.some(l =>
+      new RegExp("(^|[^a-z])" + w + "([^a-z]|$)").test(l));
+    return 2 + (word("bug") ? 1 : 0)
+      + ((word("critical") || word("security")) ? 1 : 0);
+  }
+
+  /* data: { name, files: [path...], issues: [{number,title,labels}], commits: number } */
+  function buildWorld(data) {
+    const rand = rng(hashSeed(String(data.name || "demo").toLowerCase())); // GitHub names are case-insensitive
+    const files = sample([...new Set(
+      (Array.isArray(data.files) ? data.files : [])
+        .filter(f => typeof f === "string" && f))].sort(), MAX_FILES);
+    const issues = sample(
+      (Array.isArray(data.issues) ? data.issues : [])
+        .filter(i => i && typeof i === "object" && !Array.isArray(i)), MAX_ENEMIES);
+    const walls = new Set();
+    for (let y = 0; y < HEIGHT; y++) for (let x = 0; x < WIDTH; x++) {
+      if (x === 0 || y === 0 || x === WIDTH - 1 || y === HEIGHT - 1 || rand() < 0.10)
+        walls.add(x + "," + y);
+    }
+    const start = { x: 1, y: 1 };
+    walls.delete("1,1"); walls.delete("2,1"); walls.delete("1,2");
+    /* Only place things on tiles reachable from the start. Random walls can
+       box the spawn in (about 1 in 300 repo names), leaving too few tiles
+       for every artifact, enemy and the exit — so carve interior walls next
+       to the reachable region, deterministically, until everything fits.
+       That is what makes every dungeon winnable by construction. */
+    const reachableFrom = () => {
+      const seen = new Set(["1,1"]), queue = [start], out = [];
+      while (queue.length) {
+        const c = queue.shift(); out.push(c);
+        for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+          const n = { x: c.x + dx, y: c.y + dy }, k = n.x + "," + n.y;
+          if (!walls.has(k) && !seen.has(k)) { seen.add(k); queue.push(n); }
+        }
+      }
+      return out;
+    };
+    let reachable = reachableFrom();
+    const needed = 1 + files.length + issues.length + 1;  // player + quest + exit
+    const carveOne = () => {
+      const frontier = [];
+      for (const c of reachable)
+        for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+          const n = { x: c.x + dx, y: c.y + dy };
+          if (n.x > 0 && n.y > 0 && n.x < WIDTH - 1 && n.y < HEIGHT - 1 &&
+              walls.has(n.x + "," + n.y)) frontier.push(n.x + "," + n.y);
+        }
+      if (!frontier.length) return false;
+      walls.delete(frontier[Math.floor(rand() * frontier.length)]);
+      reachable = reachableFrom();
+      return true;
+    };
+    while (reachable.length < needed && carveOne()) { /* expand to fit */ }
+    /* Issue titles and file paths are attacker-controlled text shown in
+       the log; strip bidi/control characters so they cannot visually
+       spoof game messages. */
+    const cleanText = v => String(v == null ? "" : v)
+      .replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, "");
+    /* The locked exit is a wall until the quest is done, so it must
+       not be the only passage to a quest tile (about 0.6% of seeds
+       soft-locked that way). Pick the farthest free tile whose
+       removal still leaves every artifact reachable and every enemy
+       attackable from a reachable neighbour. Rarely (small quest,
+       spawn boxed into a few tiles) every spare tile is such a
+       passage; then carve another wall and place everything again
+       instead of falling back to a soft-locked exit. */
+    let artifacts, enemies, exit;
+    for (let attempt = 0; attempt < 400; attempt++) {
+      const free = reachable.filter(c => !(c.x === 1 && c.y === 1));
+      for (let i = free.length - 1; i > 0; i--) {         // seeded shuffle
+        const j = Math.floor(rand() * (i + 1)); [free[i], free[j]] = [free[j], free[i]];
+      }
+      let idx = 0;
+      const take = () => free[idx++];
+      artifacts = files.map(path => ({ path: cleanText(path), ...take(), taken: false }));
+      enemies = issues.map(iss => ({
+        number: iss.number,
+        title: cleanText(typeof iss.title === "string" && iss.title
+          ? iss.title : "untitled issue"),
+        hp: enemyHp(iss), maxHp: enemyHp(iss), ...take(), alive: true }));
+      const rest = free.slice(idx).sort((a, b) =>
+        (Math.abs(b.x - 1) + Math.abs(b.y - 1)) - (Math.abs(a.x - 1) + Math.abs(a.y - 1)));
+      const questReachableWithout = blockedKey => {
+        const seen = new Set(["1,1"]), queue = [start];
+        while (queue.length) {
+          const c = queue.shift();
+          for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+            const n = { x: c.x + dx, y: c.y + dy }, k = n.x + "," + n.y;
+            if (!walls.has(k) && k !== blockedKey && !seen.has(k)) {
+              seen.add(k); queue.push(n);
+            }
+          }
+        }
+        return artifacts.every(a => seen.has(a.x + "," + a.y))
+          && enemies.every(e => [[0,0],[1,0],[-1,0],[0,1],[0,-1]]
+            .some(([dx, dy]) => seen.has((e.x + dx) + "," + (e.y + dy))));
+      };
+      exit = rest.find(c => questReachableWithout(c.x + "," + c.y));
+      if (exit || !carveOne()) break;
+    }
+    if (!exit) exit = { x: WIDTH - 2, y: HEIGHT - 2 };  // unreachable: interior fully open
+    const commits = Math.max(0, data.commits | 0);
+    const attack = commits >= 30 ? 2 : 1;      // a busy history hits harder
+    /* Reachable placement is not enough to make a dungeon winnable:
+       every non-killing hit costs a heart, so a quiet repo (attack 1)
+       with 8 open issues deals 8 counter-hits against 5 hearts plus at
+       most 3 artifact heals — mathematically unwinnable, however well
+       you play. Scale hearts past the total counter-hit damage so the
+       README's "winnable by construction" holds for combat too, in any
+       play order; dungeons that were already winnable keep 5 hearts. */
+    const counterHits = enemies.reduce(
+      (sum, e) => sum + Math.max(0, Math.ceil(e.hp / attack) - 1), 0);
+    const hearts = Math.max(5, counterHits + 1);
+    return {
+      name: data.name || "demo", width: WIDTH, height: HEIGHT,
+      walls: [...walls], player: { ...start }, exit, artifacts, enemies,
+      hearts, maxHearts: hearts, xp: 0, commits, attack,
+      status: "playing", message: "Collect every artifact, close every issue, then reach the exit.",
+    };
+  }
+
+  const questDone = s =>
+    s.artifacts.every(a => a.taken) && s.enemies.every(e => !e.alive);
+
+  /* Screen-reader board state: the canvas is a picture, so describe
+     where you stand, what each neighbouring tile holds, and what is
+     left — enough to actually play without sight. */
+  function boardDescription(s) {
+    const at = (x, y) => {
+      if (s.walls.includes(x + "," + y)) return "wall";
+      const e = s.enemies.find(e => e.alive && e.x === x && e.y === y);
+      if (e) return "issue #" + e.number + " (" + e.hp + " HP)";
+      const a = s.artifacts.find(a => !a.taken && a.x === x && a.y === y);
+      if (a) return "artifact " + a.path;
+      if (x === s.exit.x && y === s.exit.y)
+        return questDone(s) ? "open exit" : "locked exit";
+      return "open floor";
+    };
+    const p = s.player;
+    const left = s.artifacts.filter(a => !a.taken).length;
+    const foes = s.enemies.filter(e => e.alive).length;
+    return "Game board. You are at column " + (p.x + 1) + ", row " + (p.y + 1) +
+      " of " + s.width + " by " + s.height + ". North: " + at(p.x, p.y - 1) +
+      ". East: " + at(p.x + 1, p.y) + ". South: " + at(p.x, p.y + 1) +
+      ". West: " + at(p.x - 1, p.y) + ". Hearts " + s.hearts +
+      ". Artifacts left " + left + ", issues left " + foes +
+      ". Move with arrow keys or W A S D.";
+  }
+
+  /* Scaled hearts can reach the twenties on a brutal repo; "♥×25"
+     keeps the HUD one line where 25 glyphs would wrap it. */
+  function heartsLabel(hearts) {
+    const n = Math.max(0, hearts | 0);
+    return n > 10 ? "♥×" + n : "♥".repeat(n);
+  }
+
+  function move(state, dx, dy) {
+    if (state.status !== "playing") return state;
+    if (!Number.isInteger(dx) || !Number.isInteger(dy)
+        || Math.abs(dx) + Math.abs(dy) !== 1) return state;
+    const s = JSON.parse(JSON.stringify(state));
+    const nx = s.player.x + dx, ny = s.player.y + dy;
+    if (s.walls.includes(nx + "," + ny)) { s.message = "A wall of legacy code blocks you."; return s; }
+    const enemy = s.enemies.find(e => e.alive && e.x === nx && e.y === ny);
+    if (enemy) {
+      enemy.hp -= s.attack;
+      if (enemy.hp <= 0) {
+        enemy.alive = false; s.xp += 25; s.player = { x: nx, y: ny };
+        s.message = "Closed issue #" + enemy.number + ": " + enemy.title + " (+25 XP)";
+      } else {
+        s.hearts -= 1;
+        s.message = "Issue #" + enemy.number + " fights back (" + enemy.hp + " HP left). You lose a heart.";
+        if (s.hearts <= 0) { s.status = "lost"; s.message = "The backlog wins. Restart the dungeon to retry this repo."; }
+      }
+      return s;
+    }
+    if (nx === s.exit.x && ny === s.exit.y && !questDone(s)) {
+      s.message = "The exit is locked: artifacts and open issues remain."; return s;
+    }
+    s.player = { x: nx, y: ny };
+    const art = s.artifacts.find(a => !a.taken && a.x === nx && a.y === ny);
+    if (art) {
+      art.taken = true; s.xp += 10;
+      const got = s.artifacts.filter(a => a.taken).length;
+      s.message = "Artifact recovered: " + art.path + " (+10 XP)";
+      if (got % 4 === 0 && s.hearts < s.maxHearts) { s.hearts += 1; s.message += " A clean refactor restores a heart."; }
+    } else if (nx === s.exit.x && ny === s.exit.y) {
+      s.status = "won"; s.xp += 50;
+      s.message = "Dungeon cleared: " + s.name + " is yours. Final XP " + s.xp + ".";
+    } else {
+      s.message = questDone(s) ? "Quest complete — head for the exit." : "Exploring " + s.name + "…";
+    }
+    return s;
+  }
+
+  function demoData() {
+    return {
+      name: "demo/gauntlet-keep", commits: 42,
+      files: ["README.md", "src/main.js", "src/engine.js", "src/render.js", "src/input.js",
+              "src/save.js", "tests/engine.test.js", "tests/render.test.js",
+              "docs/design.md", "assets/tiles.txt", "package.json", ".github/workflows/ci.yml"],
+      issues: [
+        { number: 7, title: "Boss clips through the floor", labels: ["bug"] },
+        { number: 12, title: "Add a minimap", labels: ["enhancement"] },
+        { number: 19, title: "Save file corrupts on quit", labels: ["bug", "critical"] },
+        { number: 23, title: "Document the level format", labels: ["documentation"] },
+      ],
+    };
+  }
+
+  /* Loading a repo, with the fetcher injected so tests can fake GitHub.
+     fetchJson(url) resolves parsed JSON; on failure it rejects with an
+     Error that may carry .status, .rateLimitRemaining, .rateLimitReset
+     (epoch seconds) and .retryAfter (seconds). Network failures reject
+     with no .status. Only the file tree is essential: a repo with issues
+     disabled (410), a commits hiccup, or one rate-limited call must not
+     throw away a dungeon that mostly loaded — those degrade to notes. */
+  async function loadRepoData(owner, repo, fetchJson) {
+    const base = "https://api.github.com/repos/" + owner + "/" + repo;
+    const meta = await fetchJson(base);
+    const branch = meta && typeof meta.default_branch === "string"
+      && meta.default_branch ? meta.default_branch : "HEAD";
+    const optional = p => p.then(value => ({ ok: true, value }),
+                                 err => ({ ok: false, err }));
+    const [tree, issues, commits] = await Promise.all([
+      fetchJson(base + "/git/trees/" + branch.split("/")
+        .map(seg => seg === "." || seg === ".." ? seg.replace(/\./g, "%2E")
+                                                  : encodeURIComponent(seg))
+        .join("/") + "?recursive=1"),
+      optional(fetchJson(base + "/issues?state=open&per_page=30")),
+      optional(fetchJson(base + "/commits?per_page=30")),
+    ]);
+    if (!tree || !Array.isArray(tree.tree)) {
+      const e = new Error("unreadable tree"); e.kind = "bad-response";
+      throw e;
+    }
+    const files = tree.tree
+      .filter(t => t && t.type === "blob" && typeof t.path === "string" && t.path)
+      .map(t => t.path);
+    if (!files.length) {
+      const e = new Error(tree.truncated ? "truncated" : "empty");
+      e.kind = tree.truncated ? "too-big" : "empty"; throw e;
+    }
+    const notes = [];
+    if (tree.truncated)
+      notes.push("Huge repo: the dungeon was built from a partial file list.");
+    let issueList = [];
+    if (issues.ok && Array.isArray(issues.value))
+      issueList = issues.value.filter(i => i && typeof i === "object"
+        && !Array.isArray(i) && !i.pull_request);
+    else
+      notes.push(issues.err && issues.err.status === 410
+        ? "Issues are disabled on this repo, so the dungeon has no enemies."
+        : "Open issues could not be loaded, so the dungeon has no enemies.");
+    let commitCount = 0;
+    if (commits.ok && Array.isArray(commits.value))
+      commitCount = commits.value.filter(c => c && typeof c === "object").length;
+    else
+      notes.push("Recent commits could not be loaded, so attack power is at its base.");
+    return { data: { name: owner + "/" + repo, files,
+                     issues: issueList, commits: commitCount }, notes };
+  }
+
+  /* Turn a load failure into something a stranger can act on, instead of
+     a bare "GitHub API 403" that hides whether to wait, fix the name,
+     or check their connection. */
+  function describeLoadError(err, owner, repo) {
+    const name = owner + "/" + repo;
+    if (err && err.kind === "too-big")
+      return name + " is too large to map from a truncated file " +
+             "list; try a smaller repo.";
+    if (err && err.kind === "empty")
+      return name + " has no files yet, so there is no dungeon to build.";
+    if (err && err.kind === "bad-response")
+      return "GitHub sent a response we could not read. Try again in a bit.";
+    const status = err && err.status;
+    if (status === 403 || status === 429) {
+      if (err.rateLimitRemaining === 0 || err.retryAfter >= 0 || status === 429) {
+        let when = "";
+        const resetDate = err.rateLimitReset
+          ? new Date(err.rateLimitReset * 1000) : null;
+        if (resetDate && !isNaN(resetDate) && resetDate > new Date())
+          when = " It resets around " + resetDate
+            .toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + ".";
+        else if (err.retryAfter)
+          when = " Try again in about " +
+            Math.max(1, Math.ceil(err.retryAfter / 60)) + " minute(s).";
+        return "GitHub's anonymous rate limit is used up " +
+               "(60 requests/hour per IP)." + when;
+      }
+      return "GitHub refused the request (403) — the repo may be " +
+             "private or access-restricted.";
+    }
+    if (status === 404)
+      return name + " was not found. Check the spelling; private repos " +
+             "cannot be loaded without a token.";
+    if (status === 409)
+      return name + " looks empty (no commits yet), so there is no " +
+             "dungeon to build.";
+    if (status === 410 || status === 422)
+      return "GitHub could not serve " + name + " (" + status +
+             ") — it may have been moved, renamed, or disabled.";
+    if (status >= 500)
+      return "GitHub's API returned an error (" + status +
+             "). Try again in a bit.";
+    if (status)
+      return "GitHub's API returned an unexpected error (" + status + ").";
+    if (err && err.name === "AbortError")
+      return "Loading " + name + " timed out — check your connection " +
+             "and try again.";
+    return "Could not reach GitHub — you may be offline. " +
+           "Check your connection and try again.";
+  }
+
+  return { parseRepoInput, shareQuery, shareUrl, keyMove, repoFromSearch,
+           hashSeed, sample, heartsLabel, boardDescription,
+           enemyHp, buildWorld, move, questDone, demoData,
+           loadRepoData, describeLoadError, MAX_FILES, MAX_ENEMIES };
+})();
+if (typeof module !== "undefined") module.exports = GitGauntletCore;
+</script>
+
+<script>
+"use strict";
+const Core = GitGauntletCore;
+const $ = id => document.getElementById(id);
+let state = null, currentRepo = null, currentData = null, pendingRepo = null;
+
+function setStatus(text, isError) {
+  $("status").textContent = text || "";
+  $("status").className = isError ? "error" : "";
+}
+function draw() {
+  if (!state) return;
+  const ctx = $("game").getContext("2d");
+  const tw = $("game").width / state.width, th = $("game").height / state.height;
+  ctx.fillStyle = "#010409"; ctx.fillRect(0, 0, $("game").width, $("game").height);
+  ctx.fillStyle = "#57606a";  // ≥3:1 against the board background
+  for (const k of state.walls) { const [x, y] = k.split(",").map(Number);
+    ctx.fillRect(x * tw + 1, y * th + 1, tw - 2, th - 2); }
+  ctx.font = "bold " + Math.floor(th * 0.72) + "px monospace";
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  const glyph = (x, y, ch, color) => { ctx.fillStyle = color;
+    ctx.fillText(ch, x * tw + tw / 2, y * th + th / 2 + 1); };
+  glyph(state.exit.x, state.exit.y, Core.questDone(state) ? "▣" : "▦",
+        Core.questDone(state) ? "#3fb950" : "#58a6ff");
+  for (const a of state.artifacts) if (!a.taken) glyph(a.x, a.y, "◆", "#d29922");
+  for (const e of state.enemies) if (e.alive) glyph(e.x, e.y, "✕", "#f85149");
+  glyph(state.player.x, state.player.y, "@", "#3fb950");
+  const got = state.artifacts.filter(a => a.taken).length;
+  const closed = state.enemies.filter(e => !e.alive).length;
+  $("hud").innerHTML = "";
+  const bits = [
+    ["Repo", state.name], ["Hearts", Core.heartsLabel(state.hearts)],
+    ["XP", state.xp], ["Attack", state.attack + " (from " + state.commits + " recent commits)"],
+    ["Artifacts", got + "/" + state.artifacts.length],
+    ["Issues closed", closed + "/" + state.enemies.length],
+  ];
+  for (const [k, v] of bits) {
+    const span = document.createElement("span");
+    span.append(k + " ");
+    const b = document.createElement("b"); b.textContent = v; span.append(b);
+    $("hud").append(span);
+  }
+  $("log").textContent = state.message;
+  $("game").setAttribute("aria-label", Core.boardDescription(state));
+}
+function start(data, repo, focusBoard) {
+  state = Core.buildWorld(data); currentRepo = repo || null;
+  currentData = data; draw();
+  // Only take focus for an explicit action, never on first load (that
+  // scrolls past the form and yanks screen-reader position), and never
+  // scroll to do it. Arrow/WASD work via the document listener anyway.
+  if (focusBoard) $("game").focus({ preventScroll: true });
+}
+/* Updating ?repo= is cosmetic; on file:// some browsers throw on
+   replaceState. That must never turn a loaded dungeon into the demo
+   with a misleading "offline" message, so failures are swallowed. */
+function safeReplaceUrl(url) {
+  try { history.replaceState(null, "", url); } catch { /* keep playing */ }
+}
+async function fetchJson(url) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 10000);  // never hang on "Loading…"
+  try {
+    const r = await fetch(url, { headers: { Accept: "application/vnd.github+json" },
+                                 signal: ctrl.signal });
+    if (!r.ok) {
+      const e = new Error("GitHub API " + r.status);
+      e.status = r.status;
+      const num = h => { const v = r.headers.get(h);
+                         return v === null ? undefined : Number(v); };
+      e.rateLimitRemaining = num("x-ratelimit-remaining");
+      e.rateLimitReset = num("x-ratelimit-reset");
+      const ra = r.headers.get("retry-after");
+      e.retryAfter = ra === null ? undefined
+        : isNaN(Number(ra)) ? Math.max(0, (Date.parse(ra) - Date.now()) / 1000)
+        : Number(ra);
+      throw e;
+    }
+    try { return await r.json(); }
+    catch { const e = new Error("unreadable response"); e.kind = "bad-response"; throw e; }
+  } finally { clearTimeout(timer); }
+}
+let loadSeq = 0;  // only the latest load may replace the dungeon
+async function loadRepo(owner, repo, focusBoard) {
+  const seq = ++loadSeq;
+  pendingRepo = { owner, repo };  // share link copies what is loading, not the last dungeon
+  setStatus("Loading " + owner + "/" + repo + " from GitHub…");
+  try {
+    const { data, notes } = await Core.loadRepoData(owner, repo, fetchJson);
+    if (seq !== loadSeq) return;
+    pendingRepo = null;
+    start(data, { owner, repo }, focusBoard);
+    setStatus(notes.join(" "));
+    safeReplaceUrl(Core.shareUrl(location.href, owner, repo));
+  } catch (err) {
+    if (seq !== loadSeq) return;
+    pendingRepo = null;
+    start(Core.demoData(), null, focusBoard);
+    setStatus(Core.describeLoadError(err, owner, repo) +
+              " Playing the built-in demo repo instead.", true);
+    safeReplaceUrl(Core.shareUrl(location.href));
+  }
+}
+$("repo-form").addEventListener("submit", ev => {
+  ev.preventDefault();
+  const parsed = Core.parseRepoInput($("repo-input").value);
+  if (!parsed) { setStatus("Enter a repo as owner/repo, or paste a GitHub URL " +
+    "for it (an issue or file page inside the repo works too).", true); return; }
+  loadRepo(parsed.owner, parsed.repo, true);
+});
+$("restart-btn").addEventListener("click", () => {
+  if (!currentData) return;
+  state = Core.buildWorld(currentData); draw();  // same seed, no API call
+});
+$("demo-btn").addEventListener("click", () => {
+  loadSeq++;  // a repo load still in flight must not replace the demo
+  pendingRepo = null;
+  setStatus(""); start(Core.demoData(), null, true);
+  safeReplaceUrl(Core.shareUrl(location.href));
+});
+$("share-btn").addEventListener("click", async () => {
+  const target = pendingRepo || currentRepo;
+  const url = Core.shareUrl(location.href,
+    target && target.owner, target && target.repo);
+  const note = location.protocol === "file:"
+    ? " (that points at your local file — host this page to share it)" : "";
+  try { await navigator.clipboard.writeText(url);
+        setStatus("Share link copied: " + url + note); }
+  catch { setStatus("Share link: " + url + note); }
+});
+document.addEventListener("keydown", ev => {
+  const t = ev.target;
+  if (!state || t.tagName === "INPUT" || t.tagName === "TEXTAREA"
+      || t.tagName === "SELECT" || t.isContentEditable) return;
+  const m = Core.keyMove(ev.key, ev); if (!m) return;
+  ev.preventDefault(); state = Core.move(state, m[0], m[1]); draw();
+});
+for (const btn of document.querySelectorAll("[data-move]")) {
+  btn.addEventListener("click", () => {
+    if (!state) return;
+    const [dx, dy] = btn.dataset.move.split(",").map(Number);
+    state = Core.move(state, dx, dy); draw();
+  });
+}
+const fromUrl = Core.repoFromSearch(location.search);
+if (fromUrl) { $("repo-input").value = fromUrl.owner + "/" + fromUrl.repo;
+               loadRepo(fromUrl.owner, fromUrl.repo, false); }
+else start(Core.demoData(), null, false);
+</script>
+</body>
+</html>

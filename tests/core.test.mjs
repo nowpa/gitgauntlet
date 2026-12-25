@@ -1,0 +1,524 @@
+// Run: node --test
+// Extracts the pure core from index.html so the single-file game stays testable.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
+
+const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+const coreSrc = html.match(/<script id="core">([\s\S]*?)<\/script>/)[1];
+const sandbox = { URLSearchParams, module: { exports: {} } };
+vm.runInNewContext(coreSrc, sandbox);
+const Core = sandbox.module.exports;
+const plain = v => JSON.parse(JSON.stringify(v)); // vm-realm objects -> plain
+
+test("parseRepoInput accepts owner/repo, URLs, ssh, .git", () => {
+  assert.deepEqual(plain(Core.parseRepoInput("torvalds/linux")), { owner: "torvalds", repo: "linux" });
+  assert.deepEqual(plain(Core.parseRepoInput("https://github.com/facebook/react.git")),
+    { owner: "facebook", repo: "react" });
+  assert.deepEqual(plain(Core.parseRepoInput("git@github.com:vuejs/core.git")),
+    { owner: "vuejs", repo: "core" });
+  // A URL from inside the repo still names the repo (first-contact paste).
+  assert.deepEqual(plain(Core.parseRepoInput(" https://github.com/a/b/tree/main ")),
+    { owner: "a", repo: "b" });
+});
+
+test("first-contact pastes parse; look-alike hosts and reserved sections do not", () => {
+  // Regression (pre-release preview): the error message said "paste its
+  // GitHub URL", yet the URLs people actually copy — an issue, a file, a
+  // PR, or the address bar without the scheme — were all rejected.
+  for (const input of [
+    "github.com/torvalds/linux", "www.github.com/torvalds/linux",
+    "https://github.com/torvalds/linux/issues/123",
+    "https://github.com/torvalds/linux/pull/9/files?diff=split#r1",
+    "https://github.com/torvalds/linux/blob/master/README.md",
+    "torvalds / linux",
+  ]) assert.deepEqual(plain(Core.parseRepoInput(input)),
+       { owner: "torvalds", repo: "linux" }, input);
+  for (const bad of [
+    "https://github.com.evil.com/a/b", "https://evil.com/github.com/a/b",
+    "git@evil.com:a/b.git", "https://github.com/settings/profile",
+    "https://github.com/topics/javascript", "https://github.com/onlyowner",
+    "a--b/c", "a".repeat(40) + "/b", "a/" + "b".repeat(101),
+  ]) assert.equal(Core.parseRepoInput(bad), null, bad);
+});
+
+test("shareUrl works from a local file and re-sharing replaces the old repo", () => {
+  // Regression: location.origin is "null" on file:// (the README's first
+  // instruction), so copied links read "null/Users/.../index.html?repo=…".
+  assert.equal(Core.shareUrl("file:///Users/x/gitgauntlet/index.html", "a", "b"),
+    "file:///Users/x/gitgauntlet/index.html?repo=a%2Fb");
+  assert.equal(Core.shareUrl("https://example.com/g/?repo=old%2Fx#top", "a", "b"),
+    "https://example.com/g/?repo=a%2Fb");
+  assert.equal(Core.shareUrl("https://example.com/g/?repo=a%2Fb"),
+    "https://example.com/g/"); // clearing back to the demo
+});
+
+test("movement keys do not hijack browser shortcuts", () => {
+  assert.deepEqual(plain(Core.keyMove("ArrowLeft", {})), [-1, 0]);
+  assert.deepEqual(plain(Core.keyMove("W", { shiftKey: true })), [0, -1]);
+  for (const mods of [{ ctrlKey: true }, { metaKey: true }, { altKey: true }]) {
+    assert.equal(Core.keyMove("a", mods), null);       // Ctrl/Cmd+A: select all
+    assert.equal(Core.keyMove("ArrowLeft", mods), null); // Alt+Arrow: back
+  }
+  assert.equal(Core.keyMove("q", {}), null);
+});
+
+test("parseRepoInput rejects junk", () => {
+  for (const bad of ["", "  ", "justone", "a/b/c", "../etc", "a/..", null, 42])
+    assert.equal(Core.parseRepoInput(bad), null, JSON.stringify(bad));
+});
+
+test("share link round-trips through the URL query", () => {
+  assert.deepEqual(plain(Core.repoFromSearch(Core.shareQuery("a-b", "c.d"))),
+    { owner: "a-b", repo: "c.d" });
+  assert.equal(Core.repoFromSearch(""), null);
+  assert.equal(Core.repoFromSearch("?repo=nope"), null);
+});
+
+test("buildWorld is deterministic for the same repo", () => {
+  const a = Core.buildWorld(Core.demoData());
+  const b = Core.buildWorld(Core.demoData());
+  assert.deepEqual(plain(a), plain(b));
+});
+
+test("buildWorld caps artifacts/enemies and keeps them off walls", () => {
+  const files = Array.from({ length: 5000 }, (_, i) => "src/f" + i + ".js");
+  const issues = Array.from({ length: 100 }, (_, i) => ({ number: i, title: "t" + i, labels: [] }));
+  const w = Core.buildWorld({ name: "big/repo", files, issues, commits: 3 });
+  assert.equal(w.artifacts.length, Core.MAX_FILES);
+  assert.equal(w.enemies.length, Core.MAX_ENEMIES);
+  const walls = new Set(w.walls);
+  for (const t of [...w.artifacts, ...w.enemies, w.exit, w.player])
+    assert.ok(!walls.has(t.x + "," + t.y), "tile inside a wall");
+  const occupied = [...w.artifacts, ...w.enemies].map(t => t.x + "," + t.y);
+  assert.equal(new Set(occupied).size, occupied.length, "tiles overlap");
+});
+
+test("every artifact, enemy and the exit are reachable from spawn", () => {
+  for (const name of ["a/b", "torvalds/linux", "x/y", "demo/gauntlet-keep"]) {
+    const w = Core.buildWorld({ ...Core.demoData(), name });
+    const walls = new Set(w.walls), seen = new Set(["1,1"]), q = [{ x: 1, y: 1 }];
+    while (q.length) {
+      const c = q.pop();
+      for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+        const k = (c.x + dx) + "," + (c.y + dy);
+        if (!walls.has(k) && !seen.has(k)) { seen.add(k); q.push({ x: c.x + dx, y: c.y + dy }); }
+      }
+    }
+    for (const t of [...w.artifacts, ...w.enemies, w.exit])
+      assert.ok(seen.has(t.x + "," + t.y), name + ": unreachable tile");
+  }
+});
+
+test("enemy HP scales with bug/critical labels; attack scales with commits", () => {
+  assert.equal(Core.enemyHp({ labels: [] }), 2);
+  assert.equal(Core.enemyHp({ labels: [{ name: "Bug" }] }), 3);
+  assert.equal(Core.enemyHp({ labels: ["bug", "security"] }), 4);
+  assert.equal(Core.buildWorld({ ...Core.demoData(), commits: 0 }).attack, 1);
+  assert.equal(Core.buildWorld({ ...Core.demoData(), commits: 30 }).attack, 2);
+});
+
+function bareWorld() {
+  const w = Core.buildWorld(Core.demoData());
+  w.walls = []; w.artifacts = [{ path: "a.js", x: 2, y: 1, taken: false }];
+  w.enemies = [{ number: 1, title: "bug", hp: 2, maxHp: 2, x: 1, y: 2, alive: true }];
+  w.exit = { x: 3, y: 1 }; w.player = { x: 1, y: 1 }; w.attack = 1; w.hearts = 5;
+  return w;
+}
+
+test("move collects artifacts, fights enemies, locks the exit until quest done", () => {
+  let s = bareWorld();
+  s = Core.move(s, 1, 0);                       // onto artifact
+  assert.equal(s.artifacts[0].taken, true);
+  assert.equal(s.xp, 10);
+  s = Core.move(s, 1, 0);                       // exit, but enemy still alive
+  assert.equal(s.status, "playing");
+  assert.deepEqual(plain(s.player), { x: 2, y: 1 });   // blocked
+  s = Core.move(s, -1, 0); s = Core.move(s, 0, 1);  // attack: enemy survives, heart lost
+  assert.equal(s.enemies[0].hp, 1);
+  assert.equal(s.hearts, 4);
+  assert.deepEqual(plain(s.player), { x: 1, y: 1 });
+  s = Core.move(s, 0, 1);                       // killing blow: step onto tile
+  assert.equal(s.enemies[0].alive, false);
+  assert.equal(s.xp, 35);
+  s.player = { x: 2, y: 1 };
+  s = Core.move(s, 1, 0);                       // exit now open
+  assert.equal(s.status, "won");
+  assert.equal(s.xp, 85);
+});
+
+test("walls block, losing all hearts ends the game, finished games ignore moves", () => {
+  let s = bareWorld();
+  s.walls = ["2,1"];
+  s = Core.move(s, 1, 0);
+  assert.deepEqual(plain(s.player), { x: 1, y: 1 });
+  s.hearts = 1;
+  s = Core.move(s, 0, 1);                       // enemy retaliates for the last heart
+  assert.equal(s.status, "lost");
+  const after = Core.move(s, 1, 0);
+  assert.deepEqual(plain(after.player), plain(s.player));
+});
+
+test("demo data builds a playable world with no network", () => {
+  const w = Core.buildWorld(Core.demoData());
+  assert.ok(w.artifacts.length > 0 && w.enemies.length > 0);
+  assert.equal(w.status, "playing");
+});
+
+test("no repo name generates a boxed-in, unwinnable dungeon (seed sweep)", () => {
+  // Regression: random walls could seal the spawn into 3 tiles, leaving
+  // artifacts/enemies with undefined coordinates (found at owner328/repo328,
+  // 11 of 3000 names). Carving must make every seed place everything.
+  const names = ["owner328/repo328", "owner385/repo385", "owner1463/repo1463"];
+  for (let i = 0; i < 500; i++) names.push("owner" + i + "/repo" + i);
+  for (const name of names) {
+    const w = Core.buildWorld({ ...Core.demoData(), name });
+    const walls = new Set(w.walls), seen = new Set(["1,1"]), q = [{ x: 1, y: 1 }];
+    while (q.length) {
+      const c = q.pop();
+      for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+        const k = (c.x + dx) + "," + (c.y + dy);
+        if (!walls.has(k) && !seen.has(k)) { seen.add(k); q.push({ x: c.x + dx, y: c.y + dy }); }
+      }
+    }
+    const tiles = [...w.artifacts, ...w.enemies, w.exit];
+    for (const t of tiles) {
+      assert.ok(Number.isInteger(t.x) && Number.isInteger(t.y), name + ": unplaced tile");
+      assert.ok(seen.has(t.x + "," + t.y), name + ": unreachable tile");
+    }
+    const occupied = tiles.map(t => t.x + "," + t.y);
+    assert.equal(new Set(occupied).size, occupied.length, name + ": tiles overlap");
+  }
+});
+
+test("empty and malformed repo data still builds a sane world", () => {
+  const empty = Core.buildWorld({ name: "a/b", files: [], issues: [], commits: 0 });
+  assert.equal(empty.artifacts.length, 0);
+  assert.equal(empty.enemies.length, 0);
+  assert.ok(Core.questDone(empty));            // nothing to do: exit is open
+  const bare = Core.buildWorld({ name: "a/b" });   // fields missing entirely
+  assert.deepEqual([bare.artifacts.length, bare.enemies.length, bare.commits, bare.attack],
+    [0, 0, 0, 1]);
+  assert.equal(Core.buildWorld({ name: "a/b", files: [], issues: [], commits: -5 }).commits, 0);
+  const dup = Core.buildWorld({ name: "a/b", files: ["x.js", "x.js", "y.js"],
+    issues: [{ number: 1 }], commits: 0 });          // duplicate file, bare issue
+  assert.equal(dup.artifacts.length, 2);
+  assert.equal(dup.enemies[0].title, "untitled issue");
+  assert.equal(dup.enemies[0].hp, 2);
+});
+
+test("non-cardinal moves are ignored", () => {
+  const w = Core.buildWorld(Core.demoData());
+  for (const [dx, dy] of [[0, 0], [1, 1], [2, 0], [0, -3]])
+    assert.deepEqual(plain(Core.move(w, dx, dy).player), { x: 1, y: 1 });
+});
+
+function fakeGitHub(routes) {
+  return async url => {
+    for (const [needle, reply] of Object.entries(routes))
+      if (url.includes(needle)) {
+        if (reply instanceof Error) throw reply;
+        return reply;
+      }
+    throw new Error("unexpected URL " + url);
+  };
+}
+const httpError = (status, extra = {}) =>
+  Object.assign(new Error("GitHub API " + status), { status }, extra);
+const okRoutes = {
+  "/git/trees/": { truncated: false, tree: [
+    { type: "blob", path: "README.md" }, { type: "tree", path: "src" },
+    { type: "blob", path: "src/main.js" } ] },
+  "/issues": [ { number: 1, title: "bug", labels: [] },
+               { number: 2, title: "a PR", labels: [], pull_request: {} } ],
+  "/commits": [{}, {}, {}],
+  "api.github.com/repos/a/b": { default_branch: "main" },
+};
+
+test("loadRepoData builds dungeon data and filters out pull requests", async () => {
+  const { data, notes } = await Core.loadRepoData("a", "b", fakeGitHub(okRoutes));
+  assert.deepEqual(plain(data.files), ["README.md", "src/main.js"]);
+  assert.deepEqual(plain(data.issues.map(i => i.number)), [1]);
+  assert.equal(data.commits, 3);
+  assert.deepEqual(plain(notes), []);
+});
+
+test("issues disabled or commits failing degrade instead of losing the dungeon", async () => {
+  // Regression: one failed call used to reject the whole load and dump
+  // the player into the demo, even when the repo itself loaded fine.
+  const { data, notes } = await Core.loadRepoData("a", "b", fakeGitHub({
+    ...okRoutes, "/issues": httpError(410), "/commits": httpError(500),
+  }));
+  assert.equal(data.files.length, 2);
+  assert.deepEqual(plain(data.issues), []);
+  assert.equal(data.commits, 0);
+  assert.match(notes.join(" "), /Issues are disabled/);
+  assert.match(notes.join(" "), /attack power is at its base/);
+  const generic = await Core.loadRepoData("a", "b", fakeGitHub({
+    ...okRoutes, "/issues": httpError(403, { rateLimitRemaining: 0 }),
+  }));
+  assert.match(generic.notes.join(" "), /could not be loaded/);
+});
+
+test("loadRepoData still fails loudly when the repo itself cannot load", async () => {
+  await assert.rejects(
+    Core.loadRepoData("a", "b", fakeGitHub({ "repos/a/b": httpError(404) })),
+    err => err.status === 404);
+  await assert.rejects(
+    Core.loadRepoData("a", "b", fakeGitHub({
+      ...okRoutes, "/git/trees/": { truncated: false, tree: [] } })),
+    err => err.kind === "empty");
+});
+
+test("describeLoadError tells the player what to do, not just a status code", () => {
+  const reset = Math.floor(Date.now() / 1000) + 1800;
+  assert.match(Core.describeLoadError(
+    httpError(403, { rateLimitRemaining: 0, rateLimitReset: reset }), "a", "b"),
+    /rate limit is used up.*resets around/);
+  assert.match(Core.describeLoadError(
+    httpError(429, { retryAfter: 120 }), "a", "b"), /rate limit.*2 minute/);
+  assert.match(Core.describeLoadError(httpError(403), "a", "b"), /private/);
+  assert.match(Core.describeLoadError(httpError(404), "a", "b"),
+    /a\/b was not found.*private/);
+  assert.match(Core.describeLoadError(httpError(409), "a", "b"), /looks empty/);
+  assert.match(Core.describeLoadError(httpError(503), "a", "b"), /error \(503\)/);
+  assert.match(Core.describeLoadError(
+    Object.assign(new Error("aborted"), { name: "AbortError" }), "a", "b"),
+    /timed out/);
+  assert.match(Core.describeLoadError(new TypeError("Failed to fetch"), "a", "b"),
+    /offline/);
+});
+
+test("combat math cannot make a dungeon unwinnable", () => {
+  // Regression (pre-release preview): reachable placement was treated as
+  // "winnable by construction", but a quiet repo (attack 1) with 8 open
+  // issues deals 8 counter-hits against 5 hearts + at most 3 artifact
+  // heals — the 8th counter-hit kills you before the killing blow, in
+  // any play order. Hearts must scale past total counter-hit damage.
+  const counterHits = w => w.enemies.reduce(
+    (sum, e) => sum + Math.max(0, Math.ceil(e.hp / w.attack) - 1), 0);
+  const quiet = Core.buildWorld({ name: "a/b", commits: 0,
+    files: Array.from({ length: 12 }, (_, i) => "f" + i + ".js"),
+    issues: Array.from({ length: 8 }, (_, i) =>
+      ({ number: i + 1, title: "t", labels: [] })) });
+  assert.equal(counterHits(quiet), 8);
+  assert.equal(quiet.hearts, 9);
+  assert.equal(quiet.maxHearts, 9);
+  const brutal = Core.buildWorld({ name: "a/b", commits: 0,
+    files: ["only.js"],
+    issues: Array.from({ length: 8 }, (_, i) =>
+      ({ number: i + 1, title: "t", labels: ["bug", "security"] })) });
+  assert.equal(counterHits(brutal), 24);
+  assert.equal(brutal.hearts, 25);
+  assert.equal(Core.heartsLabel(brutal.hearts), "♥×25");  // HUD stays one line
+  assert.equal(Core.heartsLabel(5), "♥♥♥♥♥");
+  assert.equal(Core.heartsLabel(0), "");
+  // Dungeons that were already winnable keep the original 5 hearts.
+  assert.equal(Core.buildWorld(Core.demoData()).hearts, 5);
+  for (const commits of [0, 29, 30, 100])
+    for (const labels of [[], ["bug"], ["bug", "security"]]) {
+      const w = Core.buildWorld({ name: "x/y", commits, files: ["a.js"],
+        issues: Array.from({ length: 8 }, (_, i) =>
+          ({ number: i + 1, title: "t", labels })) });
+      assert.ok(w.hearts > counterHits(w),
+        `commits=${commits} labels=${labels}: hearts must outlast counter-hits`);
+    }
+});
+
+test("the demo dungeon is actually winnable (greedy solver plays it)", () => {
+  // BFS to the nearest remaining objective, treating walls, live enemies and
+  // the locked exit as blocked; attack an enemy from an adjacent tile.
+  let s = Core.buildWorld(Core.demoData());
+  const key = (x, y) => x + "," + y;
+  function pathTo(targets) {
+    const blocked = new Set(s.walls);
+    for (const e of s.enemies) if (e.alive) blocked.add(key(e.x, e.y));
+    if (!Core.questDone(s)) blocked.add(key(s.exit.x, s.exit.y));
+    const prev = new Map([[key(s.player.x, s.player.y), null]]);
+    const q = [{ ...s.player }];
+    while (q.length) {
+      const c = q.shift();
+      if (targets.has(key(c.x, c.y)) && !(c.x === s.player.x && c.y === s.player.y)) {
+        const steps = [];
+        for (let k = key(c.x, c.y); prev.get(k); k = prev.get(k).from) steps.unshift(prev.get(k).step);
+        return steps;
+      }
+      for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+        const n = { x: c.x + dx, y: c.y + dy }, k = key(n.x, n.y);
+        if (!blocked.has(k) && !prev.has(k)) {
+          prev.set(k, { from: key(c.x, c.y), step: [dx, dy] }); q.push(n);
+        }
+      }
+    }
+    return null;
+  }
+  for (let guard = 0; guard < 500 && s.status === "playing"; guard++) {
+    if (Core.questDone(s)) {
+      const steps = pathTo(new Set([key(s.exit.x, s.exit.y)]));
+      assert.ok(steps, "exit unreachable after quest");
+      for (const [dx, dy] of steps) s = Core.move(s, dx, dy);
+      break;
+    }
+    // Standing next to a live enemy? Fight it rather than orbiting it
+    // (its other neighbouring tiles are also "targets" for the BFS below).
+    const foe = s.enemies.find(e => e.alive &&
+      Math.abs(e.x - s.player.x) + Math.abs(e.y - s.player.y) === 1);
+    if (foe) { s = Core.move(s, foe.x - s.player.x, foe.y - s.player.y); continue; }
+    const targets = new Set(s.artifacts.filter(a => !a.taken).map(a => key(a.x, a.y)));
+    for (const e of s.enemies) if (e.alive)
+      for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) targets.add(key(e.x + dx, e.y + dy));
+    targets.delete(key(s.player.x, s.player.y));
+    const steps = pathTo(targets);
+    assert.ok(steps, "solver stuck with quest unfinished");
+    for (const [dx, dy] of steps) s = Core.move(s, dx, dy);
+  }
+  assert.equal(s.status, "won");
+  assert.ok(s.hearts > 0);
+});
+
+test("layout seed is case-insensitive, like GitHub repo names", () => {
+  const data = { files: ["a.js", "b.js"], issues: [{ number: 1, title: "x", labels: [] }], commits: 3 };
+  const a = Core.buildWorld({ ...data, name: "Torvalds/Linux" });
+  const b = Core.buildWorld({ ...data, name: "torvalds/linux" });
+  assert.deepEqual([...a.walls].sort(), [...b.walls].sort());
+  assert.deepEqual(a.artifacts.map(x => [x.x, x.y]), b.artifacts.map(x => [x.x, x.y]));
+});
+
+test("locked exit never seals off a quest tile (seed sweep)", () => {
+  for (let n = 0; n < 800; n++) {
+    const s = Core.buildWorld({ name: `owner${n}/repo${n}`, commits: 0,
+      files: Array.from({length: 12}, (_, j) => "f" + j + ".js"),
+      issues: Array.from({length: 8}, (_, j) =>
+        ({ number: j + 1, title: "t", labels: ["bug", "security"] })) });
+    const walls = new Set(s.walls), seen = new Set(["1,1"]), q = [{x:1,y:1}];
+    while (q.length) { const c = q.shift();
+      for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+        const nx = c.x + dx, ny = c.y + dy, k = nx + "," + ny;
+        if (!walls.has(k) && !(nx === s.exit.x && ny === s.exit.y)
+            && !seen.has(k)) { seen.add(k); q.push({x:nx,y:ny}); } } }
+    assert.ok(s.artifacts.every(a => seen.has(a.x + "," + a.y)), s.name);
+    assert.ok(s.enemies.every(e => [[0,0],[1,0],[-1,0],[0,1],[0,-1]]
+      .some(([dx,dy]) => seen.has((e.x+dx) + "," + (e.y+dy)))), s.name);
+  }
+});
+
+test("paste forms strangers actually use parse; reserved sections do not", () => {
+  for (const input of ["ssh://git@github.com/owner/repo.git",
+      "git://github.com/owner/repo.git", "https://github.com:443/owner/repo",
+      "https://api.github.com/repos/owner/repo",
+      "https://raw.githubusercontent.com/owner/repo/main/README.md",
+      "https://owner.github.io/repo/", "git clone https://github.com/owner/repo",
+      "gh repo clone owner/repo", "[repo](https://github.com/owner/repo)",
+      '"owner/repo"', "owner／repo"])
+    assert.equal(JSON.stringify(Core.parseRepoInput(input)), '{"owner":"owner","repo":"repo"}', input);
+  for (const r of ["pulls","issues","dashboard","api","security"])
+    assert.equal(Core.parseRepoInput(`https://github.com/${r}/foo`), null, r);
+});
+
+test("malformed API data degrades instead of throwing", () => {
+  assert.equal(Core.enemyHp({labels: "bug"}), 2);
+  assert.equal(Core.enemyHp({labels: [null, {name: "type: bug"}]}), 3);
+  assert.equal(Core.enemyHp({labels: ["insecurity"]}), 2);
+  const s = Core.buildWorld({name: 42, files: [null, "a.js"], issues: [null], commits: 0});
+  assert.equal(s.artifacts.length, 1);
+  assert.equal(Core.keyMove("constructor", {}), null);
+  const before = Core.buildWorld(Core.demoData());
+  assert.equal(JSON.stringify(Core.move(before, 0.5, 0.5).player), JSON.stringify(before.player));
+  assert.equal(JSON.stringify(Core.move(before, "1", 0).player), JSON.stringify(before.player));
+});
+
+test("slashy default branch keeps its slashes in the tree URL", async () => {
+  const urls = [];
+  const fetchJson = async url => { urls.push(url);
+    if (url.endsWith("/repos/o/r")) return { default_branch: "release/1.0" };
+    if (url.includes("/git/trees/")) return { tree: [{type:"blob",path:"a.js"}] };
+    return []; };
+  await Core.loadRepoData("o", "r", fetchJson);
+  assert.ok(urls.some(u => u.includes("/git/trees/release/1.0?recursive=1")), urls.join());
+});
+
+test("locked exit never soft-locks a small quest in a boxed spawn", () => {
+  // Regression: o84x2/r84y1 (2 files, 1 issue) boxed the spawn into 6
+  // tiles where every spare tile was the only passage to a quest tile;
+  // the fallback exit sealed the enemy off forever.
+  for (const [name, files, issues] of [
+    ["o84x2/r84y1", ["f0.js", "f1.js"], [{number:1,title:"t",labels:[]}]],
+    ["user532q4/proj532z1", ["a","b","c","d"], [{number:1,title:"t",labels:[]}]],
+  ]) {
+    const s = Core.buildWorld({ name, commits: 0, files, issues });
+    const walls = new Set(s.walls), seen = new Set(["1,1"]), q = [{x:1,y:1}];
+    while (q.length) { const c = q.shift();
+      for (const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+        const n = {x:c.x+dx, y:c.y+dy}, k = n.x+","+n.y;
+        if (!walls.has(k) && k !== s.exit.x+","+s.exit.y && !seen.has(k)) {
+          seen.add(k); q.push(n); } } }
+    assert.ok(s.artifacts.every(a => seen.has(a.x+","+a.y)), name);
+    assert.ok(s.enemies.every(e => [[0,0],[1,0],[-1,0],[0,1],[0,-1]]
+      .some(([dx,dy]) => seen.has((e.x+dx)+","+(e.y+dy)))), name);
+  }
+  // Sweep small quests, the shape the 800-seed max-quest sweep missed.
+  for (let i = 0; i < 3000; i++) {
+    const s = Core.buildWorld({ name: "o"+i+"x/r"+i+"y", commits: 0,
+      files: ["f0.js","f1.js"], issues: [{number:1,title:"t",labels:[]}] });
+    const walls = new Set(s.walls), seen = new Set(["1,1"]), q = [{x:1,y:1}];
+    while (q.length) { const c = q.shift();
+      for (const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+        const n = {x:c.x+dx, y:c.y+dy}, k = n.x+","+n.y;
+        if (!walls.has(k) && k !== s.exit.x+","+s.exit.y && !seen.has(k)) {
+          seen.add(k); q.push(n); } } }
+    assert.ok(s.artifacts.every(a => seen.has(a.x+","+a.y)), "seed "+i);
+    assert.ok(s.enemies.every(e => [[0,0],[1,0],[-1,0],[0,1],[0,-1]]
+      .some(([dx,dy]) => seen.has((e.x+dx)+","+(e.y+dy)))), "seed "+i);
+  }
+});
+
+test("clone commands and sentence pastes parse; reserved sections do not", () => {
+  for (const input of [
+    "ssh://git@github.com:22/owner/repo.git",
+    "git@ssh.github.com:owner/repo.git",
+    "ssh://git@ssh.github.com:443/owner/repo.git",
+    "//github.com/owner/repo",
+    "git clone --depth 1 https://github.com/owner/repo.git",
+    "git clone https://github.com/owner/repo.git mydir",
+    '[repo](https://github.com/owner/repo "title")',
+    "github.com/owner/repo.", "owner/repo!",
+  ]) assert.deepEqual(plain(Core.parseRepoInput(input)),
+       { owner: "owner", repo: "repo" }, input);
+  // Dots that are part of the name survive.
+  assert.deepEqual(plain(Core.parseRepoInput("owner/repo.js")),
+    { owner: "owner", repo: "repo.js" });
+  assert.deepEqual(plain(Core.parseRepoInput("owner/.github")),
+    { owner: "owner", repo: ".github" });
+  for (const bad of ["https://github.com/apps/foo", "https://github.com/blog/hello",
+      "https://github.com/join/x", "https://www.github.io/repo/", "owner/..."])
+    assert.equal(Core.parseRepoInput(bad), null, bad);
+});
+
+test("boardDescription lets a screen reader play", () => {
+  const s = Core.buildWorld(Core.demoData());
+  const d = Core.boardDescription(s);
+  assert.match(d, /column 2, row 2 of 20 by 15/);
+  assert.match(d, /North: wall/);
+  assert.match(d, /Artifacts left 12, issues left 4/);
+});
+
+test("malformed API shapes degrade instead of throwing or phantom data", async () => {
+  const fetchJson = async url => {
+    if (url.endsWith("/repos/o/r")) return { default_branch: 123 };
+    if (url.includes("/git/trees/")) return { tree: [
+      {type:"blob",path:""}, {type:"blob",path:"a.js"}] };
+    if (url.includes("/issues")) return [[], {number:1,title:{},labels:[]}];
+    return [null, null];
+  };
+  const { data } = await Core.loadRepoData("o", "r", fetchJson);
+  assert.deepEqual(plain(data.files), ["a.js"]);
+  assert.equal(data.issues.length, 1);
+  assert.equal(data.commits, 0);
+  const s = Core.buildWorld({ name: "o/r", files: ["a\u202e.js"],
+    issues: [{number:1, title:"x\u202ey", labels:[]}], commits: 0 });
+  assert.equal(s.artifacts[0].path, "a.js");
+  assert.equal(s.enemies[0].title, "xy");
+  assert.match(Core.describeLoadError(
+    { status: 403, retryAfter: 0 }, "o", "r"), /rate limit/);
+});
