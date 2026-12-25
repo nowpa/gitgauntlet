@@ -22,15 +22,19 @@
            background:var(--panel); color:var(--text); font-size:1rem; cursor:pointer; }
   button.primary { background:var(--accent); border-color:var(--accent); color:#04140a; font-weight:600; }
   button:hover { filter:brightness(1.15); }
+  :focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
+  #share-link { width:100%; margin:0 0 12px; }
   #status { min-height:1.5em; color:var(--muted); margin:4px 0 12px; overflow-wrap:anywhere; }
   #status.error { color:var(--danger); }
   .hud { display:flex; gap:16px; flex-wrap:wrap; padding:10px 14px; margin-bottom:12px; overflow-wrap:anywhere;
          background:var(--panel); border:1px solid var(--line); border-radius:10px; }
   .hud b { color:var(--gold); }
   canvas { display:block; width:100%; height:auto; background:#010409;
-           border:1px solid var(--line); border-radius:10px; image-rendering:pixelated; }
+           border:1px solid var(--line); border-radius:10px; image-rendering:pixelated;
+           touch-action:pan-y; }  /* horizontal swipe moves; vertical still scrolls */
   .pad { display:flex; gap:8px; justify-content:center; margin-top:12px; }
-  .pad button { width:56px; height:48px; font-size:1.2rem; }
+  .pad button { width:56px; height:48px; font-size:1.2rem;
+                touch-action:manipulation; user-select:none; -webkit-user-select:none; }
   #log { margin-top:14px; padding:12px 14px; background:var(--panel); overflow-wrap:anywhere;
          border:1px solid var(--line); border-radius:10px; min-height:3em; }
   .legend { color:var(--muted); font-size:.9rem; margin-top:14px; }
@@ -48,12 +52,13 @@
   <form id="repo-form">
     <input id="repo-input" type="text" placeholder="owner/repo or a GitHub URL  (e.g. torvalds/linux)"
            autocomplete="off" spellcheck="false" aria-label="GitHub repository">
-    <button class="primary" type="submit">Enter dungeon</button>
+    <button class="primary" type="submit" id="enter-btn">Enter dungeon</button>
     <button type="button" id="demo-btn">Play demo repo</button>
     <button type="button" id="share-btn">Copy share link</button>
     <button type="button" id="restart-btn">Restart dungeon</button>
   </form>
   <p id="status" role="status"></p>
+  <input id="share-link" type="text" readonly hidden aria-label="Share link">
 
   <div class="hud" id="hud"></div>
   <canvas id="game" width="800" height="600" tabindex="0" role="img"
@@ -72,7 +77,8 @@
     <span><b style="color:#d29922">◆</b> file artifact</span>
     <span><b style="color:#f85149">✕</b> open issue</span>
     <span><b style="color:#58a6ff">▦</b> locked exit → <b style="color:#3fb950">▣</b> open exit (quest done)</span>
-    <span>Move with arrow keys / WASD. Walk into an enemy to attack it.</span>
+    <span>Click the board, then move with arrow keys / WASD — or swipe
+      the board sideways, or hold a direction button. Walk into an enemy to attack it.</span>
   </p>
   <footer>One HTML file. No build step, no account. Public repos are read through the
     GitHub REST API from your browser; if that fails, a built-in demo repo loads instead.</footer>
@@ -135,7 +141,11 @@ const GitGauntletCore = (() => {
      the string "null", which used to produce "null/Users/.../index.html"
      links. Stripping any old query/hash also keeps re-shares clean. */
   function shareUrl(href, owner, repo) {
-    const base = String(href || "").replace(/[?#].*$/, "");
+    // Strip any embedded credentials (https://user:pass@host/…) so a
+    // copied share link — or the address bar after replaceState —
+    // never leaks them to the next player.
+    const base = String(href || "").replace(/[?#].*$/, "")
+      .replace(/^((?:[A-Za-z][A-Za-z0-9+.-]*:)?\/\/)[^/?#@]*@/, "$1");
     return base + (owner && repo ? shareQuery(owner, repo) : "");
   }
   /* Arrow/WASD movement, without hijacking browser shortcuts:
@@ -146,6 +156,27 @@ const GitGauntletCore = (() => {
       ArrowRight:[1,0], w:[0,-1], s:[0,1], a:[-1,0], d:[1,0],
       W:[0,-1], S:[0,1], A:[-1,0], D:[1,0] };
     return Object.hasOwn(moves, key) ? moves[key].slice() : null;
+  }
+  /* Movement keys belong to the board only. Everywhere else — body,
+     buttons, links — arrows/WASD keep their normal job (scrolling,
+     button activation) instead of being hijacked by the game. */
+  function shouldMoveOnKey(target) {
+    return !!target && target.id === "game";
+  }
+  /* An async load may finish up to 10s after the click; only move
+     focus to the board if the player has not deliberately moved it
+     elsewhere in the meantime (descriptors are element ids, "BODY",
+     or a tag name). */
+  function shouldFocusBoard(atRequest, now) {
+    return !now || now === "BODY" || now === atRequest;
+  }
+  /* Horizontal swipe on the board (touch-action:pan-y keeps vertical
+     page scroll): past a small threshold, the dominant axis wins.
+     Vertical movement stays on the direction buttons. */
+  function swipeMove(dx, dy) {
+    if (!Number.isFinite(dx) || !Number.isFinite(dy)) return null;
+    if (Math.abs(dx) < 24 || Math.abs(dx) <= Math.abs(dy)) return null;
+    return [dx > 0 ? 1 : -1, 0];
   }
   function repoFromSearch(search) {
     const v = new URLSearchParams(search || "").get("repo");
@@ -387,6 +418,25 @@ const GitGauntletCore = (() => {
     };
   }
 
+  /* " It resets around 14:05." / " Try again in about 2 minute(s)."
+     for a rate-limited error, "" for anything else. Shared by the
+     full-load failure message and the partial-degradation notes, so
+     a rate-limited issues/commits call also says when to retry. */
+  function rateLimitWhen(err) {
+    if (!err || (err.status !== 403 && err.status !== 429)) return "";
+    if (!(err.rateLimitRemaining === 0 || err.retryAfter >= 0
+          || err.status === 429)) return "";
+    const resetDate = err.rateLimitReset
+      ? new Date(err.rateLimitReset * 1000) : null;
+    if (resetDate && !isNaN(resetDate) && resetDate > new Date())
+      return " It resets around " + resetDate
+        .toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + ".";
+    if (err.retryAfter != null && Number.isFinite(err.retryAfter))
+      return " Try again in about " +
+        Math.max(1, Math.ceil(err.retryAfter / 60)) + " minute(s).";
+    return "";
+  }
+
   /* Loading a repo, with the fetcher injected so tests can fake GitHub.
      fetchJson(url) resolves parsed JSON; on failure it rejects with an
      Error that may carry .status, .rateLimitRemaining, .rateLimitReset
@@ -430,12 +480,14 @@ const GitGauntletCore = (() => {
     else
       notes.push(issues.err && issues.err.status === 410
         ? "Issues are disabled on this repo, so the dungeon has no enemies."
-        : "Open issues could not be loaded, so the dungeon has no enemies.");
+        : "Open issues could not be loaded, so the dungeon has no enemies."
+          + rateLimitWhen(issues.err));
     let commitCount = 0;
     if (commits.ok && Array.isArray(commits.value))
       commitCount = commits.value.filter(c => c && typeof c === "object").length;
     else
-      notes.push("Recent commits could not be loaded, so attack power is at its base.");
+      notes.push("Recent commits could not be loaded, so attack power is at its base."
+        + rateLimitWhen(commits.err));
     return { data: { name: owner + "/" + repo, files,
                      issues: issueList, commits: commitCount }, notes };
   }
@@ -454,19 +506,9 @@ const GitGauntletCore = (() => {
       return "GitHub sent a response we could not read. Try again in a bit.";
     const status = err && err.status;
     if (status === 403 || status === 429) {
-      if (err.rateLimitRemaining === 0 || err.retryAfter >= 0 || status === 429) {
-        let when = "";
-        const resetDate = err.rateLimitReset
-          ? new Date(err.rateLimitReset * 1000) : null;
-        if (resetDate && !isNaN(resetDate) && resetDate > new Date())
-          when = " It resets around " + resetDate
-            .toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + ".";
-        else if (err.retryAfter)
-          when = " Try again in about " +
-            Math.max(1, Math.ceil(err.retryAfter / 60)) + " minute(s).";
+      if (err.rateLimitRemaining === 0 || err.retryAfter >= 0 || status === 429)
         return "GitHub's anonymous rate limit is used up " +
-               "(60 requests/hour per IP)." + when;
-      }
+               "(60 requests/hour per IP)." + rateLimitWhen(err);
       return "GitHub refused the request (403) — the repo may be " +
              "private or access-restricted.";
     }
@@ -491,7 +533,8 @@ const GitGauntletCore = (() => {
            "Check your connection and try again.";
   }
 
-  return { parseRepoInput, shareQuery, shareUrl, keyMove, repoFromSearch,
+  return { parseRepoInput, shareQuery, shareUrl, keyMove, shouldMoveOnKey,
+           shouldFocusBoard, swipeMove, rateLimitWhen, repoFromSearch,
            hashSeed, sample, heartsLabel, boardDescription,
            enemyHp, buildWorld, move, questDone, demoData,
            loadRepoData, describeLoadError, MAX_FILES, MAX_ENEMIES };
@@ -582,21 +625,28 @@ async function fetchJson(url) {
   } finally { clearTimeout(timer); }
 }
 let loadSeq = 0;  // only the latest load may replace the dungeon
+const focusDescriptor = () => {
+  const el = document.activeElement;
+  return !el || el === document.body ? "BODY" : (el.id || el.tagName);
+};
 async function loadRepo(owner, repo, focusBoard) {
   const seq = ++loadSeq;
+  const focusAtRequest = focusDescriptor();
+  const mayFocus = () => focusBoard &&
+    Core.shouldFocusBoard(focusAtRequest, focusDescriptor());
   pendingRepo = { owner, repo };  // share link copies what is loading, not the last dungeon
   setStatus("Loading " + owner + "/" + repo + " from GitHub…");
   try {
     const { data, notes } = await Core.loadRepoData(owner, repo, fetchJson);
     if (seq !== loadSeq) return;
     pendingRepo = null;
-    start(data, { owner, repo }, focusBoard);
+    start(data, { owner, repo }, mayFocus());
     setStatus(notes.join(" "));
     safeReplaceUrl(Core.shareUrl(location.href, owner, repo));
   } catch (err) {
     if (seq !== loadSeq) return;
     pendingRepo = null;
-    start(Core.demoData(), null, focusBoard);
+    start(Core.demoData(), null, mayFocus());
     setStatus(Core.describeLoadError(err, owner, repo) +
               " Playing the built-in demo repo instead.", true);
     safeReplaceUrl(Core.shareUrl(location.href));
@@ -612,6 +662,7 @@ $("repo-form").addEventListener("submit", ev => {
 $("restart-btn").addEventListener("click", () => {
   if (!currentData) return;
   state = Core.buildWorld(currentData); draw();  // same seed, no API call
+  $("game").focus({ preventScroll: true });  // explicit replay: keys work at once
 });
 $("demo-btn").addEventListener("click", () => {
   loadSeq++;  // a repo load still in flight must not replace the demo
@@ -625,24 +676,51 @@ $("share-btn").addEventListener("click", async () => {
     target && target.owner, target && target.repo);
   const note = location.protocol === "file:"
     ? " (that points at your local file — host this page to share it)" : "";
+  const field = $("share-link");
+  field.value = url; field.hidden = false;  // always selectable by hand
   try { await navigator.clipboard.writeText(url);
         setStatus("Share link copied: " + url + note); }
-  catch { setStatus("Share link: " + url + note); }
+  catch { setStatus("Copy the share link from the field below." + note);
+          field.focus(); field.select(); }
 });
 document.addEventListener("keydown", ev => {
   const t = ev.target;
-  if (!state || t.tagName === "INPUT" || t.tagName === "TEXTAREA"
-      || t.tagName === "SELECT" || t.isContentEditable) return;
+  if (!state || !Core.shouldMoveOnKey(t)) return;  // arrows scroll elsewhere
   const m = Core.keyMove(ev.key, ev); if (!m) return;
   ev.preventDefault(); state = Core.move(state, m[0], m[1]); draw();
 });
+const doMove = (dx, dy) => { if (state) { state = Core.move(state, dx, dy); draw(); } };
 for (const btn of document.querySelectorAll("[data-move]")) {
+  const [dx, dy] = btn.dataset.move.split(",").map(Number);
+  let delay = null, repeat = null, suppressClickUntil = 0, down = false;
+  const stop = () => { if (!down) return; down = false;
+                       clearTimeout(delay); clearInterval(repeat);
+                       delay = repeat = null;
+                       suppressClickUntil = Date.now() + 500; };
+  btn.addEventListener("pointerdown", ev => {
+    if (ev.button !== undefined && ev.button !== 0) return;
+    down = true; doMove(dx, dy); suppressClickUntil = Date.now() + 500;
+    delay = setTimeout(() => { repeat = setInterval(() => doMove(dx, dy), 140); }, 400);
+  });
+  for (const evName of ["pointerup", "pointercancel", "pointerleave"])
+    btn.addEventListener(evName, stop);
+  btn.addEventListener("contextmenu", ev => ev.preventDefault());  // long-press
   btn.addEventListener("click", () => {
-    if (!state) return;
-    const [dx, dy] = btn.dataset.move.split(",").map(Number);
-    state = Core.move(state, dx, dy); draw();
+    if (Date.now() < suppressClickUntil) return;  // pointer already moved
+    doMove(dx, dy);  // keyboard activation (Enter/Space)
   });
 }
+let swipeStart = null;
+$("game").addEventListener("pointerdown", ev => {
+  swipeStart = { x: ev.clientX, y: ev.clientY, id: ev.pointerId };
+});
+$("game").addEventListener("pointerup", ev => {
+  if (!swipeStart || ev.pointerId !== swipeStart.id) return;
+  const m = Core.swipeMove(ev.clientX - swipeStart.x, ev.clientY - swipeStart.y);
+  swipeStart = null;
+  if (m) doMove(m[0], m[1]);
+});
+$("game").addEventListener("pointercancel", () => { swipeStart = null; });
 const fromUrl = Core.repoFromSearch(location.search);
 if (fromUrl) { $("repo-input").value = fromUrl.owner + "/" + fromUrl.repo;
                loadRepo(fromUrl.owner, fromUrl.repo, false); }

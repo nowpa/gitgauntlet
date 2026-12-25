@@ -1,7 +1,19 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 - 2026-12-25
 
+- Keyboard and focus: arrow/WASD movement now acts only while the
+  board is focused, so arrows scroll the page normally everywhere
+  else (click the board, or Enter/Restart, to play by keyboard). A
+  slow load no longer steals focus if you moved it while waiting,
+  and keyboard focus is clearly outlined (`:focus-visible`).
+- Share links strip any credentials embedded in the page URL, and
+  the link is shown in a selectable field when the clipboard is
+  unavailable. Partial-load notes (issues/commits failing on the
+  rate limit) now say when the limit resets, like full failures do.
+- Touch: direction buttons repeat while held, and a horizontal
+  swipe on the board moves sideways (vertical swipes still scroll
+  the page). Tests: 36.
 - Repository infrastructure: code of conduct and support guide,
   CodeQL, immutable releases, protected release tags, selected
   GitHub-owned actions with full-SHA pinning required, and CI that

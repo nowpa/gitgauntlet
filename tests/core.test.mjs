@@ -522,3 +522,59 @@ test("malformed API shapes degrade instead of throwing or phantom data", async (
   assert.match(Core.describeLoadError(
     { status: 403, retryAfter: 0 }, "o", "r"), /rate limit/);
 });
+
+test("shareUrl never leaks embedded credentials", () => {
+  assert.equal(Core.shareUrl("https://user:secret@example.com/g/?x=1", "a", "b"),
+    "https://example.com/g/?repo=a%2Fb");
+  assert.equal(Core.shareUrl("//user@example.com/g/", "a", "b"),
+    "//example.com/g/?repo=a%2Fb");
+  // An @ in the path is not credentials and survives.
+  assert.equal(Core.shareUrl("https://example.com/@me/g/", "a", "b"),
+    "https://example.com/@me/g/?repo=a%2Fb");
+  assert.equal(Core.shareUrl("file:///Users/x/index.html", "a", "b"),
+    "file:///Users/x/index.html?repo=a%2Fb");
+});
+
+test("movement keys only act on the board; async load does not steal focus", () => {
+  assert.equal(Core.shouldMoveOnKey({ id: "game", tagName: "CANVAS" }), true);
+  for (const t of [{ id: "", tagName: "BODY" }, { id: "share-btn", tagName: "BUTTON" },
+                   { id: "repo-input", tagName: "INPUT" }, null, undefined])
+    assert.equal(Core.shouldMoveOnKey(t), false, JSON.stringify(t));
+  assert.equal(Core.shouldFocusBoard("enter-btn", "enter-btn"), true);
+  assert.equal(Core.shouldFocusBoard("enter-btn", "BODY"), true);
+  assert.equal(Core.shouldFocusBoard("enter-btn", "repo-input"), false);
+  assert.equal(Core.shouldFocusBoard("repo-input", "share-btn"), false);
+});
+
+test("swipeMove needs a horizontal-dominant swipe past the threshold", () => {
+  assert.deepEqual(plain(Core.swipeMove(60, 10)), [1, 0]);
+  assert.deepEqual(plain(Core.swipeMove(-60, -10)), [-1, 0]);
+  assert.equal(Core.swipeMove(10, 0), null);        // tap / click to focus
+  assert.equal(Core.swipeMove(30, 40), null);       // vertical: page scroll
+  assert.equal(Core.swipeMove(NaN, 0), null);
+});
+
+test("partial rate-limit notes say when it resets", async () => {
+  const reset = Math.floor(Date.now() / 1000) + 1800;
+  const err = httpError(403, { rateLimitRemaining: 0, rateLimitReset: reset });
+  const { notes } = await Core.loadRepoData("a", "b", fakeGitHub({
+    ...okRoutes, "/issues": err, "/commits": httpError(429, { retryAfter: 120 }),
+  }));
+  assert.match(notes.join(" "), /no enemies\. It resets around/);
+  assert.match(notes.join(" "), /base\. Try again in about 2 minute/);
+  assert.equal(Core.rateLimitWhen(httpError(403)), "");       // not rate limit
+  assert.equal(Core.rateLimitWhen(httpError(500)), "");
+  assert.match(Core.rateLimitWhen(httpError(429, { retryAfter: 0 })), /1 minute/);
+});
+
+test("page wires focus-visible, selectable share field, long-press and swipe", () => {
+  // Static wiring checks only — no browser behaviour is claimed.
+  assert.match(html, /:focus-visible\s*\{[^}]*outline/);
+  assert.match(html, /id="share-link"[^>]*readonly/);
+  assert.match(html, /field\.select\(\)/);
+  assert.match(html, /shouldMoveOnKey\(t\)/);
+  assert.match(html, /shouldFocusBoard\(focusAtRequest/);
+  assert.match(html, /setInterval\(\(\) => doMove\(dx, dy\), 140\)/);
+  assert.match(html, /swipeMove\(ev\.clientX/);
+  assert.match(html, /touch-action:pan-y/);
+});

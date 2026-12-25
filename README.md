@@ -30,7 +30,9 @@ A built-in demo repo loads immediately. Type any public repo
 issue, file, or pull-request page inside the repo — and press
 **Enter dungeon**.
 
-- Move with arrow keys / WASD, or the on-screen buttons.
+- Click the board, then move with arrow keys / WASD (arrows keep
+  scrolling the page everywhere else). On touch, hold a direction
+  button to keep moving, or swipe the board sideways.
 - Walk into an enemy to attack it. Surviving enemies fight back.
 - Issues labelled `bug`, `security`, or `critical` have more HP.
   A busy commit history hits harder.
@@ -93,9 +95,13 @@ Honest list, not fine print:
   Refreshing restarts the same dungeon.
 - Opening `index.html` as a local file works fully, but a share link
   copied there points at your local file; host the page (e.g. GitHub
-  Pages) to share dungeons with other people.
+  Pages) to share dungeons with other people. Share links strip any
+  credentials embedded in the page URL, and the link also appears in
+  a selectable field if the clipboard is unavailable.
 - The board is a fixed 20×15 grid drawn with text glyphs on canvas.
-  Touch buttons work, but there is no swipe control or sound. The
+  Touch: direction buttons repeat while held and a horizontal swipe
+  on the board moves sideways; there is no vertical swipe (that
+  scrolls the page) and no sound. The
   board's screen-reader label describes your position, the four
   neighbouring tiles, and what is left, and the log narrates events,
   but there is no full-board narration. **Restart dungeon** replays
