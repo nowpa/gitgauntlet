@@ -15,7 +15,13 @@ Planned as 0.1.1; not yet tagged or released.
   rate limit) now say when the limit resets, like full failures do.
 - Touch: direction buttons repeat while held, and a horizontal
   swipe on the board moves sideways (vertical swipes still scroll
-  the page). Tests: 36.
+  the page).
+- Loading: a pull-request-heavy repo no longer zeroes the enemies
+  (second issues page when needed); re-submitting the loading repo
+  is a no-op, superseded/cancelled loads abort instead of burning
+  rate limit, and Restart cancels a pending load. Ghost API objects
+  (issues without a number, commits without a SHA) are ignored.
+  Tests: 40.
 
 ## 0.1.0 - 2026-12-25
 

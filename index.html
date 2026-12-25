@@ -5,6 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>GitGauntlet — turn any public GitHub repo into a playable dungeon</title>
 <meta name="description" content="Enter a GitHub repository and play it: files are artifacts, open issues are enemies, commits are your power. One HTML file, no build step.">
+<meta property="og:title" content="GitGauntlet — turn any public GitHub repo into a playable dungeon">
+<meta property="og:description" content="Files are artifacts, open issues are enemies, commits are your power. One HTML file, no build step, no account.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://nowpa.github.io/gitgauntlet/">
+<meta property="og:image" content="https://nowpa.github.io/gitgauntlet/demo.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='18' fill='%230d1117'/%3E%3Ctext x='50' y='72' font-size='64' font-family='monospace' font-weight='bold' fill='%233fb950' text-anchor='middle'%3E@%3C/text%3E%3C/svg%3E">
 <style>
   :root { color-scheme: dark; --bg:#0d1117; --panel:#161b22; --line:#30363d;
           --text:#e6edf3; --muted:#8b949e; --accent:#3fb950; --danger:#f85149; --gold:#d29922; }
@@ -81,7 +88,9 @@
       the board sideways, or hold a direction button. Walk into an enemy to attack it.</span>
   </p>
   <footer>One HTML file. No build step, no account. Public repos are read through the
-    GitHub REST API from your browser; if that fails, a built-in demo repo loads instead.</footer>
+    GitHub REST API from your browser; if that fails, a built-in demo repo loads instead.
+    <a href="https://github.com/nowpa/gitgauntlet">Source on GitHub</a> ·
+    <a href="https://github.com/nowpa/gitgauntlet/issues">Report an issue</a></footer>
 </main>
 
 <script id="core">
@@ -102,7 +111,8 @@ const GitGauntletCore = (() => {
     "dashboard", "organizations", "account", "enterprise",
     "security", "api", "codespaces", "Muse", "stars", "watching",
     "apps", "blog", "changelog", "contact", "education", "help",
-    "join", "sessions", "support"]);
+    "join", "sessions", "support", "gist", "developer", "developers",
+    "status", "raw", "home", "readme", "license", "assets", "static"]);
   function parseRepoInput(input) {
     if (typeof input !== "string") return null;
     let s = input.replace(/[\u200b-\u200d\ufeff]/g, "")
@@ -178,6 +188,13 @@ const GitGauntletCore = (() => {
     if (Math.abs(dx) < 24 || Math.abs(dx) <= Math.abs(dy)) return null;
     return [dx > 0 ? 1 : -1, 0];
   }
+  /* Re-submitting the repo that is already loading must not spend
+     another 4 API requests; a different repo supersedes the load. */
+  function isDuplicateLoad(pending, owner, repo) {
+    return !!pending
+      && String(pending.owner).toLowerCase() === String(owner).toLowerCase()
+      && String(pending.repo).toLowerCase() === String(repo).toLowerCase();
+  }
   function repoFromSearch(search) {
     const v = new URLSearchParams(search || "").get("repo");
     return v ? parseRepoInput(v) : null;
@@ -221,7 +238,8 @@ const GitGauntletCore = (() => {
         .filter(f => typeof f === "string" && f))].sort(), MAX_FILES);
     const issues = sample(
       (Array.isArray(data.issues) ? data.issues : [])
-        .filter(i => i && typeof i === "object" && !Array.isArray(i)), MAX_ENEMIES);
+        .filter(i => i && typeof i === "object" && !Array.isArray(i)
+                     && Number.isInteger(i.number) && i.number > 0), MAX_ENEMIES);
     const walls = new Set();
     for (let y = 0; y < HEIGHT; y++) for (let x = 0; x < WIDTH; x++) {
       if (x === 0 || y === 0 || x === WIDTH - 1 || y === HEIGHT - 1 || rand() < 0.10)
@@ -456,7 +474,7 @@ const GitGauntletCore = (() => {
         .map(seg => seg === "." || seg === ".." ? seg.replace(/\./g, "%2E")
                                                   : encodeURIComponent(seg))
         .join("/") + "?recursive=1"),
-      optional(fetchJson(base + "/issues?state=open&per_page=30")),
+      optional(fetchJson(base + "/issues?state=open&per_page=100")),
       optional(fetchJson(base + "/commits?per_page=30")),
     ]);
     if (!tree || !Array.isArray(tree.tree)) {
@@ -474,17 +492,29 @@ const GitGauntletCore = (() => {
     if (tree.truncated)
       notes.push("Huge repo: the dungeon was built from a partial file list.");
     let issueList = [];
-    if (issues.ok && Array.isArray(issues.value))
-      issueList = issues.value.filter(i => i && typeof i === "object"
-        && !Array.isArray(i) && !i.pull_request);
-    else
+    const realIssues = list => (Array.isArray(list) ? list : [])
+      .filter(i => i && typeof i === "object" && !Array.isArray(i)
+                   && !i.pull_request
+                   && Number.isInteger(i.number) && i.number > 0);
+    if (issues.ok && Array.isArray(issues.value)) {
+      issueList = realIssues(issues.value);
+      /* The issues endpoint mixes in pull requests: a PR-heavy repo
+         can fill the whole first page and leave zero enemies even
+         though open issues exist. One more page, only when needed. */
+      if (issueList.length < MAX_ENEMIES && issues.value.length >= 100) {
+        const page2 = await optional(
+          fetchJson(base + "/issues?state=open&per_page=100&page=2"));
+        if (page2.ok) issueList = issueList.concat(realIssues(page2.value));
+      }
+    } else
       notes.push(issues.err && issues.err.status === 410
         ? "Issues are disabled on this repo, so the dungeon has no enemies."
         : "Open issues could not be loaded, so the dungeon has no enemies."
           + rateLimitWhen(issues.err));
     let commitCount = 0;
     if (commits.ok && Array.isArray(commits.value))
-      commitCount = commits.value.filter(c => c && typeof c === "object").length;
+      commitCount = commits.value.filter(c => c && typeof c === "object"
+        && typeof c.sha === "string" && c.sha).length;
     else
       notes.push("Recent commits could not be loaded, so attack power is at its base."
         + rateLimitWhen(commits.err));
@@ -534,7 +564,7 @@ const GitGauntletCore = (() => {
   }
 
   return { parseRepoInput, shareQuery, shareUrl, keyMove, shouldMoveOnKey,
-           shouldFocusBoard, swipeMove, rateLimitWhen, repoFromSearch,
+           shouldFocusBoard, swipeMove, rateLimitWhen, isDuplicateLoad, repoFromSearch,
            hashSeed, sample, heartsLabel, boardDescription,
            enemyHp, buildWorld, move, questDone, demoData,
            loadRepoData, describeLoadError, MAX_FILES, MAX_ENEMIES };
@@ -601,9 +631,14 @@ function start(data, repo, focusBoard) {
 function safeReplaceUrl(url) {
   try { history.replaceState(null, "", url); } catch { /* keep playing */ }
 }
-async function fetchJson(url) {
+async function fetchJson(url, outerSignal) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 10000);  // never hang on "Loading…"
+  const onOuterAbort = () => ctrl.abort();
+  if (outerSignal) {
+    if (outerSignal.aborted) ctrl.abort();
+    else outerSignal.addEventListener("abort", onOuterAbort, { once: true });
+  }
   try {
     const r = await fetch(url, { headers: { Accept: "application/vnd.github+json" },
                                  signal: ctrl.signal });
@@ -622,14 +657,22 @@ async function fetchJson(url) {
     }
     try { return await r.json(); }
     catch { const e = new Error("unreadable response"); e.kind = "bad-response"; throw e; }
-  } finally { clearTimeout(timer); }
+  } finally { clearTimeout(timer);
+              if (outerSignal) outerSignal.removeEventListener("abort", onOuterAbort); }
 }
 let loadSeq = 0;  // only the latest load may replace the dungeon
+let loadAbort = null;  // aborting a superseded load saves rate limit
+function cancelPendingLoad() {
+  loadSeq++; pendingRepo = null;
+  if (loadAbort) { loadAbort.abort(); loadAbort = null; }
+}
 const focusDescriptor = () => {
   const el = document.activeElement;
   return !el || el === document.body ? "BODY" : (el.id || el.tagName);
 };
 async function loadRepo(owner, repo, focusBoard) {
+  if (loadAbort) loadAbort.abort();  // superseded: stop spending requests
+  const ctrl = new AbortController(); loadAbort = ctrl;
   const seq = ++loadSeq;
   const focusAtRequest = focusDescriptor();
   const mayFocus = () => focusBoard &&
@@ -637,15 +680,16 @@ async function loadRepo(owner, repo, focusBoard) {
   pendingRepo = { owner, repo };  // share link copies what is loading, not the last dungeon
   setStatus("Loading " + owner + "/" + repo + " from GitHub…");
   try {
-    const { data, notes } = await Core.loadRepoData(owner, repo, fetchJson);
+    const { data, notes } = await Core.loadRepoData(owner, repo,
+      url => fetchJson(url, ctrl.signal));
     if (seq !== loadSeq) return;
-    pendingRepo = null;
+    pendingRepo = null; loadAbort = null;
     start(data, { owner, repo }, mayFocus());
     setStatus(notes.join(" "));
     safeReplaceUrl(Core.shareUrl(location.href, owner, repo));
   } catch (err) {
-    if (seq !== loadSeq) return;
-    pendingRepo = null;
+    if (seq !== loadSeq) return;  // aborted/superseded: stay silent
+    pendingRepo = null; loadAbort = null;
     start(Core.demoData(), null, mayFocus());
     setStatus(Core.describeLoadError(err, owner, repo) +
               " Playing the built-in demo repo instead.", true);
@@ -657,20 +701,28 @@ $("repo-form").addEventListener("submit", ev => {
   const parsed = Core.parseRepoInput($("repo-input").value);
   if (!parsed) { setStatus("Enter a repo as owner/repo, or paste a GitHub URL " +
     "for it (an issue or file page inside the repo works too).", true); return; }
+  if (Core.isDuplicateLoad(pendingRepo, parsed.owner, parsed.repo)) {
+    setStatus("Already loading " + parsed.owner + "/" + parsed.repo + "…"); return;
+  }
   loadRepo(parsed.owner, parsed.repo, true);
 });
 $("restart-btn").addEventListener("click", () => {
   if (!currentData) return;
+  if (pendingRepo) {  // restart means "stay here": cancel the load
+    cancelPendingLoad();
+    setStatus("Load cancelled — restarting the current dungeon.");
+  }
   state = Core.buildWorld(currentData); draw();  // same seed, no API call
   $("game").focus({ preventScroll: true });  // explicit replay: keys work at once
 });
 $("demo-btn").addEventListener("click", () => {
-  loadSeq++;  // a repo load still in flight must not replace the demo
-  pendingRepo = null;
+  cancelPendingLoad();  // a repo load in flight must not replace the demo
   setStatus(""); start(Core.demoData(), null, true);
   safeReplaceUrl(Core.shareUrl(location.href));
 });
+let shareSeq = 0;  // only the latest share click may update field/status
 $("share-btn").addEventListener("click", async () => {
+  const seq = ++shareSeq;
   const target = pendingRepo || currentRepo;
   const url = Core.shareUrl(location.href,
     target && target.owner, target && target.repo);
@@ -679,8 +731,9 @@ $("share-btn").addEventListener("click", async () => {
   const field = $("share-link");
   field.value = url; field.hidden = false;  // always selectable by hand
   try { await navigator.clipboard.writeText(url);
-        setStatus("Share link copied: " + url + note); }
-  catch { setStatus("Copy the share link from the field below." + note);
+        if (seq === shareSeq) setStatus("Share link copied: " + url + note); }
+  catch { if (seq !== shareSeq) return;
+          setStatus("Copy the share link from the field below." + note);
           field.focus(); field.select(); }
 });
 document.addEventListener("keydown", ev => {
@@ -692,18 +745,25 @@ document.addEventListener("keydown", ev => {
 const doMove = (dx, dy) => { if (state) { state = Core.move(state, dx, dy); draw(); } };
 for (const btn of document.querySelectorAll("[data-move]")) {
   const [dx, dy] = btn.dataset.move.split(",").map(Number);
-  let delay = null, repeat = null, suppressClickUntil = 0, down = false;
-  const stop = () => { if (!down) return; down = false;
-                       clearTimeout(delay); clearInterval(repeat);
-                       delay = repeat = null;
-                       suppressClickUntil = Date.now() + 500; };
+  let delay = null, repeat = null, suppressClickUntil = 0, activePointer = null;
+  const stop = ev => {
+    if (activePointer === null) return;
+    if (ev && ev.pointerId !== undefined && ev.pointerId !== activePointer) return;
+    activePointer = null;
+    clearTimeout(delay); clearInterval(repeat);
+    delay = repeat = null;
+    suppressClickUntil = Date.now() + 500;
+  };
   btn.addEventListener("pointerdown", ev => {
     if (ev.button !== undefined && ev.button !== 0) return;
-    down = true; doMove(dx, dy); suppressClickUntil = Date.now() + 500;
+    if (activePointer !== null) return;  // second finger: no leaked timers
+    activePointer = ev.pointerId;
+    doMove(dx, dy); suppressClickUntil = Date.now() + 500;
     delay = setTimeout(() => { repeat = setInterval(() => doMove(dx, dy), 140); }, 400);
   });
   for (const evName of ["pointerup", "pointercancel", "pointerleave"])
     btn.addEventListener(evName, stop);
+  window.addEventListener("blur", () => stop());
   btn.addEventListener("contextmenu", ev => ev.preventDefault());  // long-press
   btn.addEventListener("click", () => {
     if (Date.now() < suppressClickUntil) return;  // pointer already moved

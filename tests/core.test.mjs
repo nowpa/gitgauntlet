@@ -232,7 +232,7 @@ const okRoutes = {
     { type: "blob", path: "src/main.js" } ] },
   "/issues": [ { number: 1, title: "bug", labels: [] },
                { number: 2, title: "a PR", labels: [], pull_request: {} } ],
-  "/commits": [{}, {}, {}],
+  "/commits": [{sha:"a"}, {sha:"b"}, {sha:"c"}],
   "api.github.com/repos/a/b": { default_branch: "main" },
 };
 
@@ -577,4 +577,55 @@ test("page wires focus-visible, selectable share field, long-press and swipe", (
   assert.match(html, /setInterval\(\(\) => doMove\(dx, dy\), 140\)/);
   assert.match(html, /swipeMove\(ev\.clientX/);
   assert.match(html, /touch-action:pan-y/);
+});
+
+test("pull requests crowding the issues page do not zero the enemies", async () => {
+  const prs = Array.from({length: 100}, (_, i) =>
+    ({ number: 1000 + i, title: "PR", labels: [], pull_request: {} }));
+  const fetchJson = async url => {
+    if (url.endsWith("/repos/a/b")) return { default_branch: "main" };
+    if (url.includes("/git/trees/")) return { tree: [{type:"blob",path:"a.js"}] };
+    if (url.includes("/issues") && url.includes("page=2"))
+      return [{ number: 7, title: "real issue", labels: [] }];
+    if (url.includes("/issues")) return prs;
+    if (url.includes("/commits")) return [{sha:"x"}];
+    throw new Error(url);
+  };
+  const { data } = await Core.loadRepoData("a", "b", fetchJson);
+  assert.deepEqual(plain(data.issues.map(i => i.number)), [7]);
+});
+
+test("ghost API objects do not become enemies or attack power", async () => {
+  const fetchJson = async url => {
+    if (url.endsWith("/repos/a/b")) return { default_branch: "main" };
+    if (url.includes("/git/trees/")) return { tree: [{type:"blob",path:"a.js"}] };
+    if (url.includes("/issues")) return [{title:"no number"}, {number:"3"},
+      {number:0}, {number:4, title:"real", labels:[]}];
+    return [{}, {sha:""}, {sha:"abc"}, null];
+  };
+  const { data } = await Core.loadRepoData("a", "b", fetchJson);
+  assert.deepEqual(plain(data.issues.map(i => i.number)), [4]);
+  assert.equal(data.commits, 1);
+  const w = Core.buildWorld({ name:"a/b", files:["a.js"],
+    issues:[{title:"ghost"}, {number:2, title:"real"}], commits:0 });
+  assert.equal(w.enemies.length, 1);
+});
+
+test("reserved github.com sections and duplicate loads are rejected", () => {
+  for (const r of ["gist","developer","developers","status","raw","home"])
+    assert.equal(Core.parseRepoInput(`https://github.com/${r}/foo`), null, r);
+  assert.equal(Core.isDuplicateLoad({owner:"A",repo:"B"}, "a", "b"), true);
+  assert.equal(Core.isDuplicateLoad({owner:"a",repo:"b"}, "a", "c"), false);
+  assert.equal(Core.isDuplicateLoad(null, "a", "b"), false);
+});
+
+test("page wires abort, restart-cancel, share race and multi-touch guards", () => {
+  assert.match(html, /cancelPendingLoad\(\)/);
+  assert.match(html, /loadAbort\.abort\(\)/);
+  assert.match(html, /fetchJson\(url, ctrl\.signal\)/);
+  assert.match(html, /seq === shareSeq/);
+  assert.match(html, /activePointer !== null\) return/);
+  assert.match(html, /property="og:image"/);
+  assert.match(html, /rel="icon"/);
+  assert.match(html, /github\.com\/nowpa\/gitgauntlet\/issues/);
 });

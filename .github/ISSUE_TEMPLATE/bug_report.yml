@@ -1,0 +1,45 @@
+name: Bug report
+description: Something in GitGauntlet behaves wrongly
+labels: [bug]
+body:
+  - type: input
+    id: repo
+    attributes:
+      label: Repo / share link
+      description: The owner/repo or ?repo= share link that shows the bug (write "demo" for the built-in demo repo).
+      placeholder: "torvalds/linux or https://nowpa.github.io/gitgauntlet/?repo=..."
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Release version (e.g. v0.1.0), commit, or "Pages (date)" / "local index.html".
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: OS and browser
+      placeholder: "macOS 15 / Safari 18, Windows 11 / Chrome 140, Android / Firefox..."
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Smallest reproduction
+      description: Steps, input, or paste text that triggers it.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
