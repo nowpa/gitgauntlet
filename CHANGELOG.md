@@ -8,8 +8,8 @@ Planned as 0.1.1; not yet tagged or released.
 - Traditional Chinese README (README.zh-TW.md) and a canonical
   .github/labels.yml (17 labels). No-referrer policy, higher
   contrast borders/placeholder, 44px mobile buttons.
-- CITATION.cff, security.txt, accessibility statement, and
-  links to sibling projects.
+- CITATION.cff, security.txt, an accessibility section in the
+  README, and links to sibling projects.
 - Open Graph/Twitter metadata, a favicon, and footer links to the
   source, releases, and issue tracker.
 - Touch: direction buttons repeat while held; a horizontal swipe
@@ -19,6 +19,19 @@ Planned as 0.1.1; not yet tagged or released.
   **Cancel load** appears while a dungeon is loading.
 
 ### Fixed
+- Issue state whitespace/case is normalised on both issue pages
+  (a padded "closed" no longer becomes an enemy), page-2 fields are
+  checked as strictly as page 1, a non-object `pull_request` or a
+  missing state/title/labels reports unknown counts instead of
+  silent confidence, SAML/secondary/abuse/cybersecurity negation
+  is honoured, and 429/rate-limit wording no longer asserts a
+  secondary limit without evidence (waits read as seconds/hours,
+  reset times name the local timezone). A sampled quest (truncated
+  tree, or more files/issues than the dungeon shows) now says so in
+  the HUD, screen-reader description, and clear message; an empty
+  repo (size 0, tree 404) is diagnosed as empty, not not-found; a
+  bad tree entry or metadata shape no longer marks issue/commit
+  counts unknown.
 - Pull-request-flooded issue pages now report unknown issue
   counts (and are not cached); artifact display names are unique
   even against real "(2)" filenames; "bug-free"/"anti-bug" style
@@ -84,7 +97,7 @@ Planned as 0.1.1; not yet tagged or released.
   Restart cancels a pending load. Ghost API objects (issues
   without a number, commits without a SHA) are ignored.
 
-Tests: 64.
+Tests: 67.
 
 ## 0.1.0 - 2026-12-25
 

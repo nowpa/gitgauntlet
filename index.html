@@ -14,8 +14,14 @@
 <meta property="og:image:width" content="1760">
 <meta property="og:image:height" content="1520">
 <meta property="og:image:alt" content="GitGauntlet dungeon board rendered from a demo repository">
+<meta property="og:locale" content="en_US">
+<meta property="og:site_name" content="GitGauntlet">
 <link rel="canonical" href="https://nowpa.github.io/gitgauntlet/">
 <meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="GitGauntlet — turn a public GitHub repo into a playable dungeon">
+<meta name="twitter:description" content="Files are artifacts, open issues are enemies, commits are your power. One HTML file, no build step, no account.">
+<meta name="twitter:image" content="https://nowpa.github.io/gitgauntlet/demo.png">
+<meta name="twitter:image:alt" content="GitGauntlet dungeon board rendered from a demo repository">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; script-src-attr 'none'; style-src 'unsafe-inline'; img-src data:; connect-src https://api.github.com; base-uri 'none'; form-action 'none'">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='18' fill='%230d1117'/%3E%3Ctext x='50' y='72' font-size='64' font-family='monospace' font-weight='bold' fill='%233fb950' text-anchor='middle'%3E@%3C/text%3E%3C/svg%3E">
 <style>
@@ -123,7 +129,8 @@ The source and instructions are at
       the board sideways, or hold a direction button. Walk into an enemy to attack it.</span>
   </p>
   <footer>One HTML file. No build step, no account. Public repos are read through the
-    GitHub REST API from your browser; if that fails, a built-in demo repo loads instead.
+    GitHub REST API from your browser; if a load fails before any dungeon
+    is loaded, a built-in demo repo loads instead — a dungeon in progress is kept.
     This page tracks the latest <code>main</code> build, which may be
     ahead of the latest release.
     <a href="https://github.com/nowpa/gitgauntlet" target="_blank" rel="noopener noreferrer">Source on GitHub</a> ·
@@ -402,6 +409,8 @@ const GitGauntletCore = (() => {
       let m;
       while ((m = re.exec(l))) {
         const before = l.slice(0, m.index + m[1].length);
+        if (w === "security" && /cyber $/.test(before)) {
+          re.lastIndex = m.index + m[1].length + w.length; continue; }
         const after = l.slice(m.index + m[0].length - m[2].length);
         if (/^[- ]free(?:[^a-z]|$)/.test(after)) continue;
         if (/^:\s*none(?:[^a-z]|$)/.test(after)) continue;
@@ -419,8 +428,22 @@ const GitGauntletCore = (() => {
       }
       return false;
     });
-    const cyber = labels.some(l => l.includes("cybersecurity")
-      && !/(?:not|non|no|anti)[- ]?cybersecurity/.test(l));
+    const cyber = labels.some(l => {
+      const re = /cyber ?security/g; let m;
+      while ((m = re.exec(l))) {
+        const before = l.slice(0, m.index);
+        const after = l.slice(m.index + m[0].length);
+        if (/^[- ]free(?:[^a-z]|$)/.test(after)) continue;
+        if (/(?:^|[^a-z])(?:not|non|no|never|anti|without)(?:[- ]a)?[- ]$/.test(before)
+            || /(?:^|[^a-z])(?:not|non|no|never|anti|without)-$/.test(before)
+            || /not-a-[a-z]+-$/.test(before)
+            || /(?:isn't|isnt|is not|no longer|free of|free from|formerly|was) $/.test(before)
+            || /(?:formerly|was|ex)-$/.test(before))
+          continue;
+        return true;
+      }
+      return false;
+    });
     return 2 + (word("bug") ? 1 : 0)
       + ((word("critical") || word("security") || cyber) ? 1 : 0);
   }
@@ -590,6 +613,10 @@ const GitGauntletCore = (() => {
       hearts, maxHearts: hearts, xp: 0, commits, attack,
       issuesKnown: data.issuesKnown !== false,
       commitsKnown: data.commitsKnown !== false,
+      questSampled: data.questSampled === true
+        || (Array.isArray(data.files) && data.files.length > MAX_FILES)
+        || (Array.isArray(data.issues)
+            && data.issues.length > MAX_ENEMIES),
       status: "playing", message: "Collect every artifact, close every issue, then reach the exit.",
     };
   }
@@ -626,6 +653,8 @@ const GitGauntletCore = (() => {
       (s.issuesKnown === false ? "unknown (issues did not fully load)" : foes) +
       ". Exit at column " + (s.exit.x + 1) + ", row " + (s.exit.y + 1) +
       (questDone(s) ? " (open)." : " (locked until the quest is done).") +
+      (s.questSampled ? " This quest is sampled: the repo has more" +
+        " files or issues than this dungeon shows." : "") +
       (s.status === "playing" ? " Move with arrow keys or W A S D." : "");
   }
 
@@ -684,7 +713,10 @@ const GitGauntletCore = (() => {
       s.status = "won"; s.xp += 50;
       s.message = "Dungeon cleared: " + s.name + " is yours" +
         (s.issuesKnown === false
-          ? " (open issues did not fully load, so this clear is partial)" : "") +
+          ? " (open issues did not fully load, so this clear is partial)"
+          : s.questSampled
+            ? " (sampled quest — the repo has more than this dungeon shows)"
+            : "") +
         " at column " +
         (nx + 1) + ", row " + (ny + 1) + ". Final XP " + s.xp + ".";
     } else {
@@ -718,17 +750,25 @@ const GitGauntletCore = (() => {
     if (!err || (err.status !== 403 && err.status !== 429)) return "";
     if (!(err.rateLimitRemaining === 0
           || (Number.isFinite(err.retryAfter) && err.retryAfter >= 0)
-          || err.status === 429)) return "";
+          || err.status === 429
+          || isThrottleMessage(err.apiMessage))) return "";
     const resetDate = err.rateLimitReset
       ? new Date(err.rateLimitReset * 1000) : null;
     if (resetDate && !isNaN(resetDate) && resetDate > new Date()
         && resetDate - new Date() < 2 * 3600 * 1000)
       return " It resets around " + resetDate
-        .toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + ".";
-    if (err.retryAfter != null && Number.isFinite(err.retryAfter))
-      return err.retryAfter <= 0 ? " Try again shortly."
-        : " Try again in about " +
-          Math.ceil(err.retryAfter / 60) + " minute(s).";
+        .toLocaleTimeString([], { hour: "2-digit", minute: "2-digit",
+          timeZoneName: "short" }) + " (your local time).";
+    if (err.retryAfter != null && Number.isFinite(err.retryAfter)) {
+      if (err.retryAfter <= 0) return " Try again shortly.";
+      const secs = Math.ceil(err.retryAfter);
+      const wait = secs < 60 ? secs + (secs === 1 ? " second" : " seconds")
+        : secs < 3600 ? Math.ceil(secs / 60) +
+            (Math.ceil(secs / 60) === 1 ? " minute" : " minutes")
+        : (Math.round(secs / 360) / 10) +
+            (secs <= 3600 ? " hour" : " hours");
+      return " Try again in about " + wait + ".";
+    }
     return " Try again shortly.";
   }
 
@@ -763,13 +803,26 @@ const GitGauntletCore = (() => {
     const branch = branchOk ? rawBranch : "HEAD";
     const optional = p => p.then(value => ({ ok: true, value }),
                                  err => ({ ok: false, err }));
-    const [tree, issues, commits] = await Promise.all([
-      fetchJson(base + "/git/trees/" + branch.split("/")
+    const [treeResult, issues, commits] = await Promise.all([
+      optional(fetchJson(base + "/git/trees/" + branch.split("/")
         .map(seg => encodeURIComponent(seg))
-        .join("/") + "?recursive=1"),
+        .join("/") + "?recursive=1")),
       optional(fetchJson(base + "/issues?state=open&per_page=100")),
       optional(fetchJson(base + "/commits?per_page=30")),
     ]);
+    if (!treeResult.ok) {
+      /* An empty repo (size 0, no default branch) 404s its tree and
+         409s its commits; that is "empty", not "not found". */
+      if (meta && meta.size === 0
+          && [404, 409].includes(treeResult.err
+               && treeResult.err.status)) {
+        const e = new Error("empty"); e.kind = "empty";
+        if (meta.archived === true) e.archived = true;
+        throw e;
+      }
+      throw treeResult.err;
+    }
+    const tree = treeResult.value;
     if (!tree || !Array.isArray(tree.tree)) {
       const e = new Error("unreadable tree"); e.kind = "bad-response";
       if (meta && meta.archived === true) e.archived = true;
@@ -832,9 +885,35 @@ const GitGauntletCore = (() => {
       notes.push("Huge repo: the dungeon was built from a partial file list.");
     let issueList = [], issuesIncomplete = false;
     const seenIssueNumbers = new Set();
+    /* One shape rule for both issue pages: whitespace/case in state is
+       normalised, a pull_request must be an object to count as a PR,
+       and missing state/title/labels means unknown, not confident. */
+    const stateOf = i => typeof i.state === "string"
+      ? i.state.trim().toLowerCase() : null;
+    const isPr = i => Boolean(i.pull_request
+      && typeof i.pull_request === "object"
+      && !Array.isArray(i.pull_request));
+    const fieldBadOne = i => {
+      if (!(i && typeof i === "object" && !Array.isArray(i)) || isPr(i))
+        return false;
+      const badPr = "pull_request" in i && i.pull_request !== undefined
+        && i.pull_request !== null && !isPr(i);
+      if (stateOf(i) === "closed") return false;
+      return stateOf(i) !== "open" || badPr
+        || typeof i.title !== "string"
+        || !Array.isArray(i.labels)
+        || i.labels.some(l => !(typeof l === "string"
+             || (l && typeof l === "object"
+                 && typeof l.name === "string")));
+    };
+    const fieldBad = list => list.some(fieldBadOne);
+    const entryBad = list => list.some(i => !(i
+      && typeof i === "object" && !Array.isArray(i)
+      && (isPr(i) || stateOf(i) === "closed"
+          || (Number.isInteger(i.number) && i.number > 0))));
     const realIssues = list => (Array.isArray(list) ? list.slice(0, 1000) : [])
       .filter(i => i && typeof i === "object" && !Array.isArray(i)
-                   && !i.pull_request && String(i.state).toLowerCase() !== "closed"
+                   && !isPr(i) && stateOf(i) !== "closed"
                    && Number.isInteger(i.number) && i.number > 0
                    && !seenIssueNumbers.has(i.number)
                    && seenIssueNumbers.add(i.number));
@@ -847,20 +926,7 @@ const GitGauntletCore = (() => {
         const page2 = await optional(
           fetchJson(base + "/issues?state=open&per_page=100&page=2"));
         if (page2.ok && Array.isArray(page2.value)) {
-          if (page2.value.some(i => i && typeof i === "object"
-              && !i.pull_request
-              && ((i.state !== undefined
-                    && !["open","closed"].includes(
-                         String(i.state).trim().toLowerCase()))
-                  || (i.title !== undefined
-                      && typeof i.title !== "string")
-                  || (i.labels !== undefined
-                      && !Array.isArray(i.labels))))
-              || page2.value.some(i => !(i && typeof i === "object"
-              && !Array.isArray(i)
-              && (i.pull_request
-                  || String(i.state).toLowerCase() === "closed"
-                  || (Number.isInteger(i.number) && i.number > 0))))) {
+          if (fieldBad(page2.value) || entryBad(page2.value)) {
             issuesIncomplete = true;
             notes.push("Some open-issue entries could not be read, " +
               "so the enemy count may be incomplete.");
@@ -888,34 +954,18 @@ const GitGauntletCore = (() => {
       } else if (issues.value.length >= 100)
         notes.push("Enemies are sampled from the first page of open " +
           "issues; this repo may have more.");
-      const fieldBad = list => list.some(i => i
-        && typeof i === "object" && !i.pull_request
-        && ((i.state !== undefined
-              && !["open","closed"].includes(
-                   String(i.state).trim().toLowerCase()))
-            || (i.title !== undefined && typeof i.title !== "string")
-            || (i.labels !== undefined && !Array.isArray(i.labels))
-            || (Array.isArray(i.labels) && i.labels.some(l =>
-                  !(typeof l === "string"
-                    || (l && typeof l.name === "string"))))
-            || ("pull_request" in i
-                && !(i.pull_request
-                     && typeof i.pull_request === "object"))));
       if (fieldBad(issues.value)) {
         issuesIncomplete = true;
         notes.push("Some issue fields could not be read, so enemy " +
           "strength may be understated.");
       }
-      if (issues.value.some(i => !(i && typeof i === "object"
-              && !Array.isArray(i)
-              && (i.pull_request || String(i.state).toLowerCase() === "closed"
-                  || (Number.isInteger(i.number) && i.number > 0))))) {
+      if (entryBad(issues.value)) {
         issuesIncomplete = true;
         notes.push("Some open-issue entries could not be read, so " +
           "the enemy count may be incomplete.");
       } else if (issues.value.length && !issueList.length
           && !issues.value.some(i => i && typeof i === "object"
-              && (i.pull_request || String(i.state).toLowerCase() === "closed"))) {
+              && (isPr(i) || stateOf(i) === "closed"))) {
         issuesIncomplete = true;
         notes.push("Open issues could not be read, so the dungeon has no enemies.");
       }
@@ -959,11 +1009,19 @@ const GitGauntletCore = (() => {
                              l && typeof l === "object" ? { name: l.name } : l)
                          : i.labels })),
                      commits: commitCount,
-                     issuesKnown: Boolean(!issuesIncomplete && !metaBad && !treeBad && (
+                     /* A bad tree entry or metadata shape makes the
+                        file list partial (noted above); it does not
+                        make the issue/commit counts unknown. */
+                     issuesKnown: Boolean(!issuesIncomplete && (
                        (issues.ok && Array.isArray(issues.value))
                        || (issues.err && issues.err.status === 410))),
-                     commitsKnown: Boolean(!commitsMalformed && !metaBad && !treeBad
+                     commitsKnown: Boolean(!commitsMalformed
                        && commits.ok && Array.isArray(commits.value)),
+                     questSampled: Boolean(tree.truncated === true
+                       || uniquePaths.length > MAX_FILES
+                       || issueList.length > MAX_ENEMIES
+                       || (issues.ok && Array.isArray(issues.value)
+                           && issues.value.length >= 100)),
                    }, notes, canonical };
   }
 
@@ -973,11 +1031,20 @@ const GitGauntletCore = (() => {
   function isSamlMessage(msg) {
     if (!msg || !/SAML/i.test(msg)) return false;
     if (/\bno SAML\b/i.test(msg)
-        || /SAML[^.]*\bnot\s+(?:required|enabled)\b/i.test(msg)
-        || /(?:authorization|SSO|enforcement)[^.]*\bnot\s+(?:required|enabled)\b/i.test(msg)
+        || /SAML[^.]*\b(?:not|never|isn't|isnt|aren't|arent|no longer)\b[^.]*\b(?:required|enabled|enforced|disabled)\b/i.test(msg)
+        || /(?:authorization|SSO|enforcement)[^.]*\b(?:not|never|isn't|isnt|no longer)\b[^.]*\b(?:required|enabled|enforced|disabled)\b/i.test(msg)
+        || /\bwithout SAML\b[^.]*\b(?:allowed|permitted)\b/i.test(msg)
+        || /(?:SAML|enforcement|SSO)[^.]*\bdisabled\b/i.test(msg)
         || /SAML[^.]*\bis not\b/i.test(msg)) return false;
     return /SAML[^.]*\b(?:required|authorization|SSO|enforcement)\b/i.test(msg)
       || /\b(?:required|authorization|SSO|enforcement)\b[^.]*SAML/i.test(msg);
+  }
+  function isThrottleMessage(msg) {
+    if (!msg || !/abuse|secondary/i.test(msg)) return false;
+    if (/\b(?:not|no|never|isn't|isnt|without)\b[^.]{0,30}\b(?:abuse|secondary)\b/i.test(msg)
+        || /\b(?:abuse|secondary)\b[^.]{0,30}\b(?:not|never)\b/i.test(msg))
+      return false;
+    return true;
   }
   function describeLoadError(err, owner, repo) {
     const name = owner + "/" + repo;
@@ -998,17 +1065,24 @@ const GitGauntletCore = (() => {
     if (status === 403 || status === 429) {
       if (isSamlMessage(err.apiMessage))
         return "GitHub requires SAML SSO authorization for this " +
-               "organization (403), so this page cannot load " + name + ".";
+               "organization (" + status + "), so this page cannot load " +
+               name + ".";
       if (err.rateLimitRemaining === 0)
         return "GitHub's anonymous rate limit is used up " +
                "(60 requests/hour per IP)." + rateLimitWhen(err);
-      if ((Number.isFinite(err.retryAfter) && err.retryAfter >= 0)
-          || status === 429)
+      if (isThrottleMessage(err.apiMessage))
+        return "GitHub is temporarily throttling requests from " +
+               "this network (" +
+               (/abuse/i.test(err.apiMessage)
+                 && !/secondary/i.test(err.apiMessage)
+                 ? "abuse detection" : "secondary rate limit") + ")." +
+               rateLimitWhen(err);
+      if (Number.isFinite(err.retryAfter) && err.retryAfter >= 0)
         return "GitHub is temporarily throttling requests from " +
                "this network (secondary rate limit)." + rateLimitWhen(err);
-      if (err.apiMessage && /abuse|secondary/i.test(err.apiMessage))
+      if (status === 429)
         return "GitHub is temporarily throttling requests from " +
-               "this network (abuse detection)." + rateLimitWhen(err);
+               "this network (429)." + rateLimitWhen(err);
       return "GitHub refused the request (403) — the repo may be " +
              "private or access-restricted.";
     }
@@ -1047,7 +1121,8 @@ const GitGauntletCore = (() => {
         .includes(err.kind)) return false;
     if ([400, 401, 404, 409, 410, 422, 451].includes(err.status))
       return false;
-    if (err.status === 403 && isSamlMessage(err.apiMessage))
+    if ((err.status === 403 || err.status === 429)
+        && isSamlMessage(err.apiMessage))
       return false;
     return true;
   }
@@ -1129,7 +1204,9 @@ function draw() {
       ? " (recent commits unknown)" : " (from " + state.commits + " recent commits)")],
     ["Artifacts", got + "/" + state.artifacts.length],
     ["Issues closed", state.issuesKnown === false
-      ? "unknown (not fully loaded)" : closed + "/" + state.enemies.length],
+      ? "unknown (not fully loaded)"
+      : closed + "/" + state.enemies.length
+        + (state.questSampled ? " (sampled quest)" : "")],
   ];
   for (const [k, v] of bits) {
     const span = document.createElement("span");

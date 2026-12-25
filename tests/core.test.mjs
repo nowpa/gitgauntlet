@@ -230,8 +230,9 @@ const okRoutes = {
   "/git/trees/": { truncated: false, tree: [
     { type: "blob", path: "README.md" }, { type: "tree", path: "src" },
     { type: "blob", path: "src/main.js" } ] },
-  "/issues": [ { number: 1, title: "bug", labels: [] },
-               { number: 2, title: "a PR", labels: [], pull_request: {} } ],
+  "/issues": [ { number: 1, state: "open", title: "bug", labels: [] },
+               { number: 2, state: "open", title: "a PR", labels: [],
+                 pull_request: {} } ],
   "/commits": [{sha:"aaaaaaa"}, {sha:"bbbbbbb"}, {sha:"ccccccc"}],
   "api.github.com/repos/a/b": { default_branch: "main" },
 };
@@ -1032,4 +1033,105 @@ test("SAML enforcement and negation", () => {
     apiMessage:"Resource protected by organization SAML enforcement"}), false);
   assert.equal(Core.isRetryableLoad({status:403,
     apiMessage:"SAML SSO not required"}), true);
+});
+
+test("closed whitespace, page-2 parity, missing fields are unknown", async () => {
+  const base = issues => async url => url.includes("/git/trees/")
+    ? {tree:[{type:"blob",path:"a.js"}]}
+    : url.includes("/issues") ? issues(url)
+    : url.includes("/commits") ? [{sha:"abc1234"}]
+    : {default_branch:"main"};
+  const closed = await Core.loadRepoData("a","b", base(() => [
+    {number:1,state:" closed ",title:"x",labels:[]},
+    {number:2,state:"\tclosed\n",title:"y",labels:[]},
+    {number:3,state:" open ",title:"z",labels:[]}]));
+  assert.deepEqual(plain(closed.data.issues.map(i=>i.number)), [3]);
+  assert.equal(closed.data.issuesKnown, true);
+  // Missing state/title/labels: included but not confident.
+  for (const bad of [{number:1,title:"x",labels:[]},
+                     {number:1,state:"open",labels:[]},
+                     {number:1,state:"open",title:"x"},
+                     {number:1,state:"open",title:"x",labels:[{name:42}]},
+                     {number:1,state:"open",title:"x",labels:[],
+                      pull_request:"yes"}]) {
+    const r = await Core.loadRepoData("a","b", base(() => [bad]));
+    assert.equal(r.data.issuesKnown, false, JSON.stringify(bad));
+  }
+  // Page 2 is held to the same field shape as page 1.
+  const prs = Array.from({length:100},(_,i)=>({number:1000+i,
+    state:"open",title:"PR",labels:[],pull_request:{}}));
+  const page2bad = await Core.loadRepoData("a","b", base(url =>
+    url.includes("page=2")
+      ? [{number:1,state:"open",title:"x",labels:[{name:42}]}]
+      : prs));
+  assert.equal(page2bad.data.issuesKnown, false);
+  assert.match(html, /twitter:image/);
+  assert.match(html, /og:locale/);
+});
+
+test("SAML/secondary/cyber negation and 429 wording", () => {
+  for (const m of ["SAML enforcement is never required",
+                   "SAML isn't required",
+                   "Access without SAML authorization is allowed"]) {
+    const err = {status:403, apiMessage:m};
+    assert.doesNotMatch(Core.describeLoadError(err,"a","b"),
+      /requires SAML/, m);
+    assert.equal(Core.isRetryableLoad(err), true, m);
+  }
+  const saml429 = {status:429,
+    apiMessage:"Resource protected by organization SAML enforcement"};
+  assert.match(Core.describeLoadError(saml429,"a","b"), /\(429\)/);
+  assert.equal(Core.isRetryableLoad(saml429), false);
+  for (const m of ["not a secondary rate limit", "Not abuse detection"])
+    assert.doesNotMatch(Core.describeLoadError(
+      {status:403, apiMessage:m},"a","b"), /throttling/, m);
+  assert.match(Core.describeLoadError(
+    {status:403, apiMessage:"abuse detection triggered"},"a","b"),
+    /abuse detection\)\. Try again shortly/);
+  const bare429 = Core.describeLoadError({status:429},"a","b");
+  assert.match(bare429, /throttling.*\(429\)/);
+  assert.doesNotMatch(bare429, /secondary/);
+  assert.match(Core.describeLoadError(
+    {status:429, retryAfter:7200},"a","b"), /about 2 hours/);
+  assert.match(Core.describeLoadError(
+    {status:429, retryAfter:30},"a","b"), /about 30 seconds/);
+  assert.match(Core.rateLimitWhen({status:403, rateLimitRemaining:0,
+    rateLimitReset:Math.floor(Date.now()/1000)+600}), /local time/);
+  for (const l of ["never cybersecurity","without cybersecurity",
+                   "cybersecurity-free","not cyber security",
+                   "not-a-cybersecurity-issue"])
+    assert.equal(Core.enemyHp({labels:[l]}), 2, l);
+  assert.equal(Core.enemyHp({labels:["cyber security"]}), 3);
+  assert.equal(Core.enemyHp({labels:["bug","security"]}), 4);
+});
+
+test("sampled quest, empty repo, decoupled degradation", async () => {
+  const many = Array.from({length:100},(_,i)=>({number:i+1,
+    state:"open",title:"t"+i,labels:[]}));
+  const fj = async url => url.includes("/git/trees/")
+    ? {truncated:true,tree:[{type:"blob",path:"a.js"},42]}
+    : url.includes("/issues") ? many
+    : url.includes("/commits") ? [{sha:"abc1234"}]
+    : {default_branch:"main", message:"odd but loaded"};
+  const r = await Core.loadRepoData("a","b",fj);
+  assert.equal(r.data.questSampled, true);
+  assert.equal(r.data.issuesKnown, true);   // tree/meta badness decoupled
+  assert.equal(r.data.commitsKnown, true);
+  const w = Core.buildWorld(r.data);
+  assert.equal(w.questSampled, true);
+  assert.match(Core.boardDescription(w), /quest is sampled/);
+  const empty = async url => {
+    if (url.includes("/git/trees/")) throw httpError(404);
+    if (url.includes("/commits")) throw httpError(409);
+    if (url.includes("/issues")) return [];
+    return {default_branch:null, size:0};
+  };
+  await assert.rejects(Core.loadRepoData("a","b",empty),
+    err => err.kind === "empty");
+  assert.equal(Core.isRetryableLoad({kind:"empty"}), false);
+  assert.doesNotMatch(Core.describeLoadError(
+    {status:403,apiMessage:"SAML enforcement is disabled"},"a","b"),
+    /requires SAML/);
+  assert.equal(Core.enemyHp({labels:["formerly cybersecurity"]}), 2);
+  assert.equal(Core.enemyHp({labels:["ex-cybersecurity"]}), 2);
 });

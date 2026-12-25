@@ -1,4 +1,9 @@
 name: Release
+# Sequence: verify the exact HEAD CI run is 6/6 success BEFORE tagging
+# (coordinator-assigned date, one release per day). This workflow only
+# re-checks after the tag exists; release tags are protected and
+# immutable, so if this guard fails the tag cannot be moved or deleted
+# to retry — fix forward with a new patch version instead.
 on:
   push:
     tags: ["v*"]
@@ -39,12 +44,22 @@ jobs:
         run: |
           set -euo pipefail
           sha="$(git rev-parse HEAD)"
-          runs="$(gh api "repos/${{ github.repository }}/actions/workflows/ci.yml/runs?head_sha=${sha}&status=success" --jq '.total_count')"
-          if [ "$runs" -lt 1 ]; then
-            echo "no successful CI run for $sha; cancelled/pending does not count" >&2
+          expected='["test (macos-latest, node 20)","test (macos-latest, node 22)","test (ubuntu-24.04, node 20)","test (ubuntu-24.04, node 22)","test (windows-latest, node 20)","test (windows-latest, node 22)"]'
+          run_ids="$(gh api "repos/${{ github.repository }}/actions/workflows/ci.yml/runs?head_sha=${sha}&status=success&per_page=20" --jq '.workflow_runs[].id')"
+          ok=""
+          for id in $run_ids; do
+            if gh api "repos/${{ github.repository }}/actions/runs/${id}/jobs?per_page=100" \
+                | jq -e --argjson expected "$expected" \
+                    '[.jobs[] | select(.conclusion == "success") | .name] | sort == ($expected | sort)' \
+                    >/dev/null; then
+              ok="$id"; break
+            fi
+          done
+          if [ -z "$ok" ]; then
+            echo "no CI run for $sha has all 6 expected jobs successful; cancelled/queued/partial does not count" >&2
             exit 1
           fi
-          echo "CI success run found for $sha"
+          echo "CI run $ok: all 6 expected jobs success for $sha"
       - name: Package zip + SHA-256 and extract release notes
         env:
           TAG: ${{ github.ref_name }}

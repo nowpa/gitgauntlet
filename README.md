@@ -5,12 +5,14 @@
 **Turn a public GitHub repository into a playable dungeon.**
 
 (Empty, private, submodule-only, or too-large-to-map repos fall
-back to the built-in demo, with the status line saying why.)
+back to the built-in demo on first load — a dungeon already in
+progress is kept — with the status line saying why.)
 
 Enter `owner/repo` and GitGauntlet builds a dungeon from the real repo:
 files become artifacts to recover (sampled to at most 12), open issues
 become enemies to close (sampled to at most 8), and whether the
-latest 30 commits fill the first API page is your attack power.
+latest 30 valid commits (duplicate SHAs counted once) fill the
+first API page is your attack power.
 Collect every artifact in the dungeon, close every sampled issue,
 then escape through the exit.
 
@@ -101,7 +103,8 @@ Honest list, not fine print:
   60-requests/hour anonymous rate limit applies (each dungeon costs
   4 requests, 5 when a second issues page is needed — so about
   12–15 dungeons an hour; failed and partial requests count too),
-  and private repos fall back to the demo. The status
+  and private repos fall back to the demo on first load (a dungeon
+  in progress is kept instead). The status
   line shows when the limit resets. No token support yet.
 - Open issues are read from the first API page (100, plus a second
   page if pull requests crowd out the enemies) and recent commits
@@ -109,8 +112,9 @@ Honest list, not fine print:
   read, and huge file trees come back truncated from the API —
   the dungeon is a sampled sketch of the repo, not the whole thing.
   Pull requests are excluded from the enemy list.
-- Attack power is just "the default branch's latest 30 valid commits fill
-  the first API page, so you hit for 2 instead of 1" — it does not
+- Attack power is just "the default branch's latest 30 valid commits
+  (duplicate SHAs counted once) fill the first API page, so you hit
+  for 2 instead of 1" — it does not
   check how recent those commits actually are. Files are sampled
   evenly from the sorted tree (huge trees are stride-sampled first)
   and issues evenly from the fetched page(s),
@@ -149,28 +153,50 @@ Honest list, not fine print:
 | | GitGauntlet | [gh-dungeons](https://github.com/leereilly/gh-dungeons) | Browser hackathon builds (e.g. [GitDungeon](https://devpost.com/software/gitdungeon), [Merge & Monsters](https://devpost.com/software/merge-monsters)) |
 |---|---|---|---|
 | Play it | One HTML file, no install, no account, no key | `gh extension install leereilly/gh-dungeons`, runs in a local clone | Devpost project pages; GitDungeon says 100% client-side, no backend or API keys (a live hosted page was not verified here) |
-| Dungeon from | Public repo's files (artifacts) + open issues (enemies) + commit count (attack) | Local repo; seed from repo identity, HEAD commit, and source-file hashes; 5 BSP floors, fog of war, optional permadeath | GitDungeon: commit history (or pasted local `git log`) with risk scoring. Merge & Monsters: commits and merged PRs for XP, open issues as monsters |
+| Dungeon from | Public repo's files (artifacts) + open issues (enemies) + commit count (attack) | Local repo; seed from repo identity, HEAD commit, and source-file hashes; 5 BSP floors, fog of war, optional permadeath | GitDungeon: commit history (or pasted local `git log`) with risk scoring. Merge & Monsters: commits and merged PRs for XP, open issues as monsters; per its Devpost page it uses ETag conditional requests and local state snapshots against rate limits (not independently verified here) |
 | Private repos | No (demo fallback) | Yes (local) | Not checked |
 | Depth | 1 floor, 20×15, text glyphs, no sound/save | Deeper roguelike | Deeper presentation; GitDungeon adds click-to-walk BFS pathfinding, a D-pad, sound, and report export |
 | Share link | `?repo=owner/repo`, layout seeded by repo name (same artifact/enemy counts, same walls) | No | Not checked |
 | Winnable | Guaranteed by construction (layout + combat math, test-swept) | Roguelike rules | Not checked |
 
 Also in this space: [repo-dungeon](https://github.com/samvermaaa/repo-dungeon)
-(samvermaaa, 0 stars when checked 2026-12-26; pixel-art dungeon, biggest
-file is the boss) and [gitquest](https://github.com/Saber5656/gitquest)
+(samvermaaa, 0 stars when checked 2026-12-26; pixel-art dungeon run
+locally with `npx`, biggest file is the boss, TODO/FIXME notes are
+wisps to collect, and winning gives a shareable picture plus a real
+to-do list with files and line numbers; a browser demo of its own
+repo is linked from its README) and [gitquest](https://github.com/Saber5656/gitquest)
 (Saber5656, 0 stars; commits earn XP, dead code becomes monsters).
 GitDungeon lists OAuth/PAT private-repo support as a future item, not
 shipped. Also: [Codebase Dungeon](https://github.com/aimadetools/codebase-dungeon)
-(aimadetools; per its [dev.to write-up](https://dev.to/ai_made_tools/i-turned-any-github-repo-into-a-playable-dungeon-gemma-4-finds-real-bugs-and-turns-them-into-314k)) has an AI model read the source and turn real bugs
-into a text adventure with a code-review report — deeper analysis,
+(aimadetools, 0 stars when checked 2026-12-26, no README or
+description on the repo itself, so the following is per its [dev.to write-up](https://dev.to/ai_made_tools/i-turned-any-github-repo-into-a-playable-dungeon-gemma-4-finds-real-bugs-and-turns-them-into-314k)) has an AI model read the source and turn real bugs
+into a text adventure with a code-review report (not independently
+verified here) — deeper analysis,
 but it is built on an AI model reading the source, where
 GitGauntlet is one dependency-free file with no model or key.
 
-GitGauntlet's niche is the combination: one HTML file, a
-repo-name-seeded `?repo=` share link, files-plus-issues mapping, and a
-dungeon guaranteed winnable by construction. GitDungeon is also
-client-side with no key and goes deeper on commit forensics, sound,
-and reports; gh-dungeons is the bigger roguelike.
+Closest direct neighbours, checked 2026-12-26:
+[gitcrawl](https://github.com/0xOrionVega/gitcrawl) (6 stars) also
+lets you paste a public repo and play it as a dungeon in the
+browser, and goes much deeper — folders as rooms, biggest file as
+boss, TODO goblins, a loot report with a health score, share card,
+versus/daily modes, and private repos via a local CLI or a
+read-only GitHub App; it is a hosted server (with caching) plus
+apps, where GitGauntlet is one static file with no server.
+[Repos & Dungeons](https://github.com/dbl8005/repos-and-dungeons)
+(15 stars) is a local pixel dungeon that visualises a Claude Code
+session exploring your repo (folders as rooms, fog for unread
+code, failing tests as monsters) rather than a game you play
+against the repo yourself. For scale, gh-dungeons (90 stars) is
+the ceiling in this niche; the other builds above were at 0 stars
+when checked.
+
+GitGauntlet's niche is the combination: one HTML file, no server,
+a repo-name-seeded `?repo=` share link, files-plus-issues mapping,
+and a dungeon guaranteed winnable by construction. GitDungeon is
+also client-side with no key and goes deeper on commit forensics,
+sound, and reports; gh-dungeons is the bigger roguelike;
+gitcrawl is the fuller browser game.
 
 ## Accessibility
 
@@ -181,6 +207,8 @@ horizontal swipe. Known gaps: no full-board narration, and the
 canvas glyphs are the only visual representation.
 
 ## Roadmap
+
+Ideas, not commitments — no dates, and any of these may never ship:
 
 - Boss fight from the oldest open issue
 - Difficulty from repo size / issue count
