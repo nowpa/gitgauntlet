@@ -360,6 +360,14 @@ const GitGauntletCore = (() => {
     let rawAll = String(search || "");
     if (rawAll.length > 8192) {
       const at = rawAll.search(/[?&#;]repo=/i);
+      if (at >= 0 && at <= 8192) {
+        // A repo value crossing the cap would truncate into a
+        // different, valid-looking repo: reject, never guess.
+        const rest = rawAll.slice(at + 6);
+        const end = rest.search(/[&#;]/);
+        if (at + 6 + (end < 0 ? rest.length : end) > 8192)
+          return { kind: "invalid", value: "" };
+      }
       rawAll = at > 8192 ? "?" + rawAll.slice(at + 1, at + 2049)
                          : rawAll.slice(0, 8192);
     }
@@ -829,6 +837,7 @@ const GitGauntletCore = (() => {
     if (err.retryAfter != null && Number.isFinite(err.retryAfter)) {
       if (err.retryAfter <= 0) return " Try again shortly.";
       const secs = Math.ceil(err.retryAfter);
+      if (secs > 48 * 3600) return " Try again in more than 2 days.";
       const wait = secs < 60 ? secs + (secs === 1 ? " second" : " seconds")
         : secs < 3600 ? Math.ceil(secs / 60) +
             (Math.ceil(secs / 60) === 1 ? " minute" : " minutes")
@@ -1810,7 +1819,13 @@ for (const btn of document.querySelectorAll("[data-move]")) {
   const [dx, dy] = btn.dataset.move.split(",").map(Number);
   let delay = null, repeat = null, suppressClickUntil = 0, activePointer = null;
   const stop = ev => {
-    if (activePointer === null) return;
+    if (activePointer === null) {
+      // Takeover cleared us earlier; a late pointerup still
+      // precedes a click that must not move again.
+      if (ev && ev.type === "pointerup")
+        suppressClickUntil = Date.now() + 900;
+      return;
+    }
     if (ev && ev.pointerId !== undefined && ev.pointerId !== activePointer) return;
     activePointer = null;
     clearTimeout(delay); clearInterval(repeat);
