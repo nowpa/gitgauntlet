@@ -159,9 +159,11 @@ const GitGauntletCore = (() => {
     // A pasted GitGauntlet share link names its repo in ?repo=, which
     // outranks the hosting path (nowpa/gitgauntlet itself).
     const queryAt = s.indexOf("?");
-    if (queryAt > 0 && /(?:^|[?&])repo=/i.test(s.slice(queryAt))) {
+    if (queryAt > 0 && /(?:^|[?&])repo=/i.test(s.slice(queryAt))
+        && !/github\.com\//i.test(s.slice(0, queryAt))) {
       const st = repoParamState(s.slice(queryAt).split("#")[0]);
       if (st.kind === "ok") return st.repo;
+      return null;  // broken share link: never load the hosting repo
     }
     // Clone commands, token by token: boolean flags, value flags,
     // "--", then the URL/repo; anything after it (directory, more
@@ -324,6 +326,7 @@ const GitGauntletCore = (() => {
 
   /* Evenly sample up to `cap` items so huge repos still map to one dungeon. */
   function sample(items, cap) {
+    if (cap <= 1) return items.length ? [items[0]] : [];
     if (items.length <= cap) return items.slice();
     const out = [];
     for (let i = 0; i < cap; i++)
@@ -672,7 +675,7 @@ const GitGauntletCore = (() => {
       .map(t => t.path);
     // Stride-sample across the whole tree: slicing first would keep
     // only the alphabetically-first 50000 paths of a huge repo.
-    const files = sample(blobPaths, 50000);
+    const files = sample(blobPaths, 2000);
     if (!files.length) {
       const submoduleOnly = tree.tree.some(t => t && t.type === "commit");
       const e = new Error(tree.truncated === true ? "truncated"
@@ -752,12 +755,18 @@ const GitGauntletCore = (() => {
         + rateLimitWhen(commits.err));
     if (files.length > MAX_FILES || issueList.length > MAX_ENEMIES)
       notes.push("Quest sampled: " + Math.min(files.length, MAX_FILES) +
-        " of " + files.length + " files and " +
-        Math.min(issueList.length, MAX_ENEMIES) + " of " +
-        issueList.length + " open issues are in this dungeon.");
+        " of at least " + blobPaths.length + " fetched files and " +
+        Math.min(issueList.length, MAX_ENEMIES) + " of at least " +
+        issueList.length + " fetched open issues are in this dungeon.");
     const name = canonical ? canonical.owner + "/" + canonical.repo
                            : owner + "/" + repo;
-    return { data: { name, files, issues: issueList,
+    return { data: { name, files,
+                     issues: issueList.map(i => ({ number: i.number,
+                       title: i.title,
+                       labels: Array.isArray(i.labels)
+                         ? i.labels.slice(0, 50).map(l =>
+                             l && typeof l === "object" ? { name: l.name } : l)
+                         : i.labels })),
                      commits: commitCount }, notes, canonical };
   }
 
@@ -823,7 +832,21 @@ const GitGauntletCore = (() => {
            "Check your connection and try again.";
   }
 
+  /* Permanent failures (not found, empty, legal block…) must not
+     hijack Reload into retrying a repo that cannot load. */
+  function isRetryableLoad(err) {
+    if (!err) return true;
+    if (["too-big", "submodule-only", "empty", "invalid-name"]
+        .includes(err.kind)) return false;
+    if ([400, 401, 404, 409, 410, 422, 451].includes(err.status))
+      return false;
+    if (err.status === 403 && err.apiMessage && /SAML/i.test(err.apiMessage))
+      return false;
+    return true;
+  }
+
   return { parseRepoInput, shareQuery, shareUrl, keyMove, shouldMoveOnKey,
+           isRetryableLoad,
            shouldFocusBoard, swipeMove, rateLimitWhen, isDuplicateLoad, repoFromSearch, repoParamState,
            hashSeed, sample, heartsLabel, boardDescription,
            enemyHp, buildWorld, move, questDone, demoData,
@@ -1060,16 +1083,20 @@ async function loadRepo(owner, repo, focusBoard, pushHistory, bypassCache) {
   } catch (err) {
     if (seq !== loadSeq) return;  // aborted/superseded: stay silent
     pendingRepo = null; loadAbort = null;
-    retryRepo = { owner, repo };
+    shareSeq++; $("share-link").hidden = true;
+    const retryable = Core.isRetryableLoad(err);
+    retryRepo = retryable ? { owner, repo } : null;
+    const retryHint = retryable
+      ? " Press Reload repo to retry " + owner + "/" + repo + "."
+      : " Try a different repo.";
     $("game").removeAttribute("aria-busy"); hideCancel();
     $("share-link").hidden = true;
     if (currentData) {  // never destroy a dungeon in progress
       setStatus(Core.describeLoadError(err, owner, repo) +
                 (hasUserDungeon && currentRepo
-                  ? " Your current dungeon is unchanged." +
-                    " Press Reload repo to retry " + owner + "/" + repo + "."
+                  ? " Your current dungeon is unchanged." + retryHint
                   : " You are still playing the built-in demo repo." +
-                    " Press Reload repo to retry " + owner + "/" + repo + "."), true);
+                    retryHint), true);
       return;
     }
     start(Core.demoData(), null, mayFocus());
@@ -1098,12 +1125,14 @@ $("repo-form").addEventListener("submit", ev => {
       || (lastAlias && Core.isDuplicateLoad(lastAlias.from, parsed.owner, parsed.repo)
           && Core.isDuplicateLoad(currentRepo, lastAlias.to.owner, lastAlias.to.repo)))) {
     if (pendingRepo) cancelPendingLoad();
+    retryRepo = null;
     state = Core.buildWorld(currentData); draw();
     setStatus(parsed.owner + "/" + parsed.repo +
       " is already loaded — restarted from the start (progress reset) " +
       "without another API call. Use Reload repo to refetch it.");
     $("game").focus({ preventScroll: true }); return;
   }
+  $("repo-input").value = parsed.owner + "/" + parsed.repo;
   loadRepo(parsed.owner, parsed.repo, true, true);
 });
 $("restart-btn").addEventListener("click", () => {

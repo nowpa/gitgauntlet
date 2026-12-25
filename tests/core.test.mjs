@@ -713,7 +713,7 @@ test("move messages carry position; page wires key gate and pad takeover", () =>
   assert.match(html, /ev\.repeat && now - lastKeyMoveAt < 120/);
   assert.match(html, /btn\.setPointerCapture/);
   assert.match(html, /already loaded — restarted from the start \(progress reset\)/);
-  assert.match(html, /retryRepo = \{ owner, repo \}/);
+  assert.match(html, /retryRepo = retryable \? \{ owner, repo \} : null;/);
   
   assert.match(html, /still loading — this repo is not verified yet/);
   assert.match(html, /retryRepo = null; \$\("repo-input"\)\.value = "";/);
@@ -722,7 +722,7 @@ test("move messages carry position; page wires key gate and pad takeover", () =>
   assert.match(html, /function hideCancel\(\)/);
   assert.match(html, /inputAtRequest/);
   assert.match(html, /History navigation in an embed/);
-  assert.match(html, /const files = sample\(blobPaths, 50000\)/);
+  assert.match(html, /const files = sample\(blobPaths, 2000\)/);
   assert.match(Core.boardDescription(w), /Exit at column/);
   assert.equal(Core.shareUrl("https://user:p@ss@host.example/play", "a", "b"),
     "https://host.example/play?repo=a%2Fb");
@@ -740,6 +740,14 @@ test("move messages carry position; page wires key gate and pad takeover", () =>
   assert.deepEqual(plain(Core.parseRepoInput(Core.shareUrl(
     "https://nowpa.github.io/gitgauntlet/", "torvalds", "linux"))),
     {owner:"torvalds", repo:"linux"});  // share link round-trip
+  assert.equal(Core.parseRepoInput(
+    "https://nowpa.github.io/gitgauntlet/?repo=%21%21%21"), null);
+  assert.equal(Core.parseRepoInput(
+    "https://nowpa.github.io/gitgauntlet/?repo="), null);
+  assert.equal(Core.isRetryableLoad({status:404}), false);
+  assert.equal(Core.isRetryableLoad({kind:"empty"}), false);
+  assert.equal(Core.isRetryableLoad({status:503}), true);
+  assert.deepEqual(plain(Core.sample([1,2,3], 1)), [1]);
   assert.match(html, /repo parameter could not be read/);
 });
 
