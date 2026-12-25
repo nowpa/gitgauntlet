@@ -94,7 +94,7 @@ The source and instructions are at
 
   <form id="repo-form">
     <label for="repo-input">GitHub repository</label>
-    <input id="repo-input" aria-describedby="repo-hint status" type="text" placeholder="owner/repo or a GitHub URL  (e.g. torvalds/linux)"
+    <input id="repo-input" aria-describedby="repo-hint" type="text" placeholder="owner/repo or a GitHub URL  (e.g. torvalds/linux)"
            autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
     <span id="repo-hint" hidden>Owner and repo name, or a GitHub URL for the repo.</span>
     <button class="primary" type="submit" id="enter-btn">Enter dungeon</button>
@@ -413,9 +413,19 @@ const GitGauntletCore = (() => {
           re.lastIndex = m.index + m[1].length + w.length; continue; }
         const after = l.slice(m.index + m[0].length - m[2].length);
         if (/^[- ]free(?:[^a-z]|$)/.test(after)) continue;
-        if (/^[- ](?:formerly|disabled|removed)(?:[^a-z]|$)/.test(after))
+        if (/^[- ](?:formerly|disabled|removed|optional)(?:[^a-z]|$)/.test(after))
           continue;
-        if (/^:\s*none(?:[^a-z]|$)/.test(after)) continue;
+        if (/^[:=/\-]\s*(?:none|no|optional|fix)(?:[^a-z]|$)/.test(after))
+          continue;
+        if (/^[-_ ]optional(?:[^a-z]|$)/.test(after)) continue;
+        if (/^\s*\(optional\)/.test(after)) continue;
+        if (w === "bug" && /^[- ]?fix(?:[^a-z]|$)/.test(after)) continue;
+        if (/optional[-_ ]$/.test(before)) continue;
+        if (/^\s+is optional(?:[^a-z]|$)/.test(after)) continue;
+        if (/^\s*\(formerly\)/.test(after)) continue;
+        if (/(?:disabled|removed|deprecated|obsolete|formerly|not|no|never|hardly)[:\-]? $/.test(before)
+            || /(?:anything but|hardly)(?: a)? $/.test(before)
+            || /\(formerly\)\s*$/.test(before)) continue;
         if (l.trim() === w + ": none") continue;
         if (/^:\s*low(?:[^a-z]|$)/.test(after)) continue;
         if (!/(?:^|[^a-z])(?:not|non|no|never|anti|without)(?:[- ]a)?[- ]$/.test(before)
@@ -431,14 +441,16 @@ const GitGauntletCore = (() => {
       return false;
     });
     const cyber = labels.some(l => {
-      const re = /(^|[^a-z])cyber[- ]?security(?![a-z])/g; let m;
+      const re = /(^|[^a-z])cyber[-_ ]?security(?![a-z])/g; let m;
       while ((m = re.exec(l))) {
         const before = l.slice(0, m.index + m[1].length);
         const after = l.slice(m.index + m[0].length);
         if (/^[- ]free(?:[^a-z]|$)/.test(after)) continue;
         if (/^:\s*(?:none|low)(?:[^a-z]|$)/.test(after)) continue;
-        if (/^[- ](?:formerly|disabled|removed)(?:[^a-z]|$)/.test(after))
+        if (/^[-_ ](?:formerly|disabled|removed|optional)(?:[^a-z]|$)/.test(after))
           continue;
+        if (/^\s+is optional(?:[^a-z]|$)/.test(after)) continue;
+        if (/optional[-_ ]$/.test(before)) continue;
         if (/(?:^|[^a-z])(?:not|non|no|never|anti|without)(?:[- ]a)?[- ]$/.test(before)
             || /(?:^|[^a-z])(?:not|non|no|never|anti|without)-$/.test(before)
             || /not-a-[a-z]+-$/.test(before)
@@ -664,8 +676,8 @@ const GitGauntletCore = (() => {
       (s.issuesKnown === false ? "unknown (issues did not fully load)" : foes) +
       ". Exit at column " + (s.exit.x + 1) + ", row " + (s.exit.y + 1) +
       (questDone(s) ? " (open)." : " (locked until the quest is done).") +
-      (s.questSampled ? " This quest is sampled: the repo has more" +
-        " files or issues than this dungeon shows." : "") +
+      (s.questSampled ? " This quest is sampled: the repo may have more" +
+        " files or issues than this dungeon may show." : "") +
       (s.metaKnown === false ? " Repo metadata did not fully load," +
         " so counts may be incomplete." : "") +
       (s.treeKnown === false ? " The file list did not fully load," +
@@ -680,9 +692,14 @@ const GitGauntletCore = (() => {
     return n > 10 ? "♥×" + n : "♥".repeat(n);
   }
 
-  const partialNote = s => (s.issuesKnown === false
-      || s.metaKnown === false || s.treeKnown === false)
-    ? " (partial data — some counts may be incomplete)" : "";
+  const partialNote = s => {
+    const bits = [];
+    if (s.issuesKnown === false || s.metaKnown === false
+        || s.treeKnown === false)
+      bits.push("partial data — some counts may be incomplete");
+    if (s.questSampled) bits.push("sampled quest");
+    return bits.length ? " (" + bits.join("; ") + ")" : "";
+  };
   function move(state, dx, dy) {
     if (state.status !== "playing") return state;
     if (!Number.isInteger(dx) || !Number.isInteger(dy)
@@ -732,14 +749,16 @@ const GitGauntletCore = (() => {
     } else if (nx === s.exit.x && ny === s.exit.y) {
       s.status = "won"; s.xp += 50;
       s.message = "Dungeon cleared: " + s.name + " is yours" +
-        (s.issuesKnown === false
-          ? " (open issues did not fully load, so this clear is partial)"
-          : s.metaKnown === false
-            ? " (repo metadata did not fully load, so this clear is partial)"
-          : s.treeKnown === false
-            ? " (the file list did not fully load, so this clear is partial)"
+        ((s.issuesKnown === false || s.metaKnown === false
+          || s.treeKnown === false)
+          ? " (partial clear: " + [
+              s.issuesKnown === false && "open issues",
+              s.metaKnown === false && "repo metadata",
+              s.treeKnown === false && "the file list",
+            ].filter(Boolean).join(", ") + " did not fully load" +
+            (s.questSampled ? "; sampled quest" : "") + ")"
           : s.questSampled
-            ? " (sampled quest — the repo has more than this dungeon shows)"
+            ? " (sampled quest — the repo may have more than this dungeon shows)"
             : "") +
         " at column " +
         (nx + 1) + ", row " + (ny + 1) + ". Final XP " + s.xp + ".";
@@ -853,6 +872,7 @@ const GitGauntletCore = (() => {
         treeResult = { ok: false, err: Object.assign(
           new Error("no readable branch"), { kind: "no-branch",
             archived: Boolean(meta && meta.archived === true) }) };
+      else treeResult = retry;  // 403/500/offline: diagnose that, not 404
     }
     if (!treeResult.ok) {
       if (inner) inner.abort();
@@ -903,8 +923,14 @@ const GitGauntletCore = (() => {
     const metaBad = !(meta && typeof meta === "object"
       && !Array.isArray(meta) && Object.keys(meta).length > 0
       && !(typeof meta.message === "string" && meta.message)
-      && (typeof meta.default_branch === "string"
-          || typeof meta.full_name === "string")
+      && typeof meta.full_name === "string"
+      && (meta.default_branch === null
+          || (typeof meta.default_branch === "string"
+              && meta.default_branch.trim()))
+      && ["archived", "private", "disabled"].every(k =>
+           meta[k] === undefined || typeof meta[k] === "boolean")
+      && (meta.size === undefined
+          || (Number.isFinite(meta.size) && meta.size >= 0))
       && (meta.full_name === undefined
           || (typeof meta.full_name === "string"
               && parseRepoInput(meta.full_name))));
@@ -936,7 +962,7 @@ const GitGauntletCore = (() => {
     if (meta && meta.disabled === true)
       notes.push("This repo is disabled on GitHub; what loaded may be stale.");
     if (!rawBranch)
-      notes.push("The repo did not report a default branch, so the " +
+      notes.push("The repo did not report a usable default branch, so the " +
                  "dungeon was built from HEAD instead.");
     if (rawBranch && branch === "HEAD" && rawBranch !== "HEAD")
       notes.push("The default branch name could not be used safely, " +
@@ -963,16 +989,19 @@ const GitGauntletCore = (() => {
         && i.pull_request !== null && !isPr(i);
       if (stateOf(i) === "closed") return false;
       return stateOf(i) !== "open" || badPr
-        || typeof i.title !== "string" || !i.title.trim()
-        || !Array.isArray(i.labels)
-        || i.labels.some(l => !(typeof l === "string" && l.trim()
+        || typeof i.title !== "string"
+        || !i.title.replace(/\uDB40[\uDC00-\uDC7F]|[\u00ad\u034f\u061c\u115f\u1160\u17b4\u180b-\u180f\u200b-\u200f\u2028\u2029\u202a-\u202e\u2060-\u206f\u2800\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff9-\ufffb\s]/g, "")
+        || !Array.isArray(i.labels) || i.labels.length > 100
+        || i.labels.some(l => !(typeof l === "string"
+               && l.replace(/[\u00ad\u034f\u061c\u115f\u1160\u17b4\u180b-\u180f\u200b-\u200f\u2028\u2029\u202a-\u202e\u2060-\u206f\u2800\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff9-\ufffb\s]/g, "")
              || (l && typeof l === "object"
-                 && typeof l.name === "string" && l.name.trim())));
+                 && typeof l.name === "string"
+                 && l.name.replace(/[\u00ad\u034f\u061c\u115f\u1160\u17b4\u180b-\u180f\u200b-\u200f\u2028\u2029\u202a-\u202e\u2060-\u206f\u2800\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff9-\ufffb\s]/g, ""))));
     };
     const fieldBad = list => list.some(fieldBadOne);
     const entryBad = list => list.some(i => !(i
       && typeof i === "object" && !Array.isArray(i)
-      && (isPr(i) || stateOf(i) === "closed"
+      && (stateOf(i) === "closed"
           || (Number.isInteger(i.number) && i.number > 0))));
     const realIssues = list => (Array.isArray(list) ? list.slice(0, 1000) : [])
       .filter(i => i && typeof i === "object" && !Array.isArray(i)
@@ -1000,15 +1029,20 @@ const GitGauntletCore = (() => {
              padded "closed" entries included, with the same notes. */
           fieldBadAny = fieldBadAny || fieldBad(page2.value);
           entryBadAny = entryBadAny || entryBad(page2.value);
+          const beforePage2 = issueList.length;
           issueList = issueList.concat(realIssues(page2.value));
+          const page2New = issueList.length - beforePage2;
           if (hasNext(page2.value) && issueList.length >= MAX_ENEMIES) {
             issuesSampled = true;
             notes.push("Enemies are sampled from the first two pages " +
               "of open issues; this repo may have more."); }
           if (issueList.length < MAX_ENEMIES && hasNext(page2.value)) {
             issuesIncomplete = true;
-            notes.push("Pull requests fill the first two issue pages, " +
-              "so some open issues may be missing from this dungeon."); }
+            notes.push(page2New === 0
+              ? "More open issues may exist beyond the first two " +
+                "issue pages, so some may be missing from this dungeon."
+              : "More open issues may exist beyond the first two " +
+                "issue pages, so some may be missing from this dungeon."); }
         } else if (page2.ok) {
           issuesIncomplete = true;
           notes.push("More open issues may exist beyond the " +
@@ -1106,7 +1140,13 @@ const GitGauntletCore = (() => {
      or check their connection. */
   function isSamlMessage(msg) {
     if (!msg || !/SAML/i.test(msg)) return false;
+    if (/\bno SAML\b/i.test(msg)
+        || /SAML[^.;]*\b(?:not|never|isn't|isnt|no longer)\b[^.;]*\b(?:required|enabled|enforced|configured)\b/i.test(msg)
+        || /\bwithout SAML\b[^.;]*\b(?:allowed|permitted)\b/i.test(msg)
+        || /SAML[- ]free\b/i.test(msg)) return false;
     if (/SAML[^.;]*\bnot (?:optional|disabled)\b/i.test(msg)) return true;
+    if (/\boptional(?:ly)?\b[^.;]*SAML|SAML[^.;]*\boptional(?:ly)?\b/i.test(msg))
+      return false;
     if (/\bno SAML\b/i.test(msg)
         || /SAML[^.]*\b(?:not|never|isn't|isnt|aren't|arent|no longer)\b[^.]*\b(?:required|enabled|enforced|disabled)\b/i.test(msg)
         || /(?:authorization|SSO|enforcement)[^.]*\b(?:not|never|isn't|isnt|no longer)\b[^.]*\b(?:required|enabled|enforced|disabled)\b/i.test(msg)
@@ -1121,11 +1161,11 @@ const GitGauntletCore = (() => {
   }
   function isPrimaryRateMessage(msg) {
     if (!msg || !/rate limit/i.test(msg)) return false;
-    if (/\b(?:not|no|never|isn't|isnt|without)\b[^.,;]{0,30}\brate limit\b/i.test(msg)
-        || /\brate limit\b[^.,;]{0,30}\b(?:not|never)\b/i.test(msg))
-      return false;
-    if (/secondary rate limit/i.test(msg)) return false;
-    return /rate limit exceeded|api rate limit/i.test(msg);
+    return msg.split(/[.;,:?]|\bbut\b/i).some(clause =>
+      /rate limit exceeded|api rate limit/i.test(clause)
+      && !/secondary rate limit/i.test(clause)
+      && !/\b(?:not|no|never|isn't|isnt|without)\b[^,]{0,30}\brate limit\b/i.test(clause)
+      && !/rate limit[^,]{0,30}\bnot\b/i.test(clause));
   }
   function isThrottleMessage(msg) {
     if (!msg || !/abuse|secondary/i.test(msg)) return false;
@@ -1135,7 +1175,7 @@ const GitGauntletCore = (() => {
     return msg.split(/[.;,:]|\bbut\b|—|–/i).some(clause =>
       /abuse|secondary/i.test(clause)
       && !/\b(?:not|no|never|isn't|isnt|without)\b[^,]{0,30}\b(?:abuse|secondary)\b/i.test(clause)
-      && !/\b(?:abuse|secondary)\b[^,]{0,30}\b(?:not|never)\b/i.test(clause));
+      && !/\b(?:abuse|secondary)\b[^,]{0,30}\b(?:not|never|disabled)\b/i.test(clause));
   }
   function describeLoadError(err, owner, repo) {
     const name = owner + "/" + repo;
@@ -1170,7 +1210,7 @@ const GitGauntletCore = (() => {
         const positive = err.apiMessage.split(/[.;,:]|\bbut\b|—|–/i).filter(c =>
           /abuse|secondary/i.test(c)
           && !/\b(?:not|no|never|isn't|isnt|without)\b[^,]{0,30}\b(?:abuse|secondary)\b/i.test(c)
-          && !/\b(?:abuse|secondary)\b[^,]{0,30}\b(?:not|never)\b/i.test(c));
+          && !/\b(?:abuse|secondary)\b[^,]{0,30}\b(?:not|never|disabled)\b/i.test(c));
         return "GitHub is temporarily throttling requests from " +
                "this network (" +
                (positive.some(c => /abuse/i.test(c))
@@ -1310,9 +1350,9 @@ function draw() {
       + (state.treeKnown === false ? " (partial file list)" : "")],
     ["Issues closed", state.issuesKnown === false
       ? "unknown (not fully loaded)"
-      : closed + "/" + state.enemies.length
-        + (state.questSampled ? " (sampled quest)" : "")],
+      : closed + "/" + state.enemies.length],
   ];
+  if (state.questSampled) bits.push(["Quest", "sampled"]);
   for (const [k, v] of bits) {
     const span = document.createElement("span");
     span.append(k + " ");
@@ -1353,6 +1393,7 @@ function draw() {
 }
 function start(data, repo, focusBoard) {
   $("repo-input").removeAttribute("aria-invalid");
+  $("repo-input").removeAttribute("aria-errormessage");
   state = Core.buildWorld(data); currentRepo = repo || null;
   currentData = data;
   if (repo) { hasUserDungeon = true; retryRepo = null; }
@@ -1407,9 +1448,10 @@ async function fetchJson(url, outerSignal) {
     }
     try { const data = await r.json();
       if (Array.isArray(data)) {
-        const link = r.headers.get("link") || "";
-        Object.defineProperty(data, "linkNext", { enumerable: false,
-          value: /<[^>]+>;\s*rel="next"/.test(link) });
+        const link = r.headers.get("link");
+        if (link !== null)
+          Object.defineProperty(data, "linkNext", { enumerable: false,
+            value: /rel\s*=\s*"?[^">]*\bnext(?=[";\s]|$)/i.test(link) });
       }
       return data; }
     catch (err) {
@@ -1534,6 +1576,7 @@ async function loadRepo(owner, repo, focusBoard, pushHistory, bypassCache) {
     if (seq !== loadSeq) return;  // aborted/superseded: stay silent
     pendingRepo = null; loadAbort = null;
     $("repo-input").removeAttribute("aria-invalid");
+  $("repo-input").removeAttribute("aria-errormessage");
     shareSeq++; $("share-link").hidden = true;
     const retryable = Core.isRetryableLoad(err);
     retryRepo = retryable ? { owner, repo } : null;
@@ -1556,8 +1599,10 @@ async function loadRepo(owner, repo, focusBoard, pushHistory, bypassCache) {
     safeReplaceUrl(Core.shareUrl(location.href));
   }
 }
-$("repo-input").addEventListener("input", () =>
-  $("repo-input").removeAttribute("aria-invalid"));
+$("repo-input").addEventListener("input", () => {
+  $("repo-input").removeAttribute("aria-invalid");
+  $("repo-input").removeAttribute("aria-errormessage");
+});
 $("repo-input").addEventListener("keydown", ev => {
   if (ev.isComposing && ev.key === "Enter") ev.preventDefault();
 });
@@ -1565,6 +1610,7 @@ $("repo-form").addEventListener("submit", ev => {
   ev.preventDefault();
   const parsed = Core.parseRepoInput($("repo-input").value);
   if (!parsed) { $("repo-input").setAttribute("aria-invalid", "true");
+    $("repo-input").setAttribute("aria-errormessage", "status");
     const wasPending = pendingRepo;
     if (pendingRepo) cancelPendingLoad();
     $("share-link").hidden = true;
@@ -1573,6 +1619,7 @@ $("repo-form").addEventListener("submit", ev => {
     (wasPending ? " The load of " + wasPending.owner + "/" +
      wasPending.repo + " was cancelled." : ""), true); return; }
   $("repo-input").removeAttribute("aria-invalid");
+  $("repo-input").removeAttribute("aria-errormessage");
   if (Core.isDuplicateLoad(pendingRepo, parsed.owner, parsed.repo)) {
     setStatus("Already loading " + parsed.owner + "/" + parsed.repo + "…"); return;
   }
@@ -1588,6 +1635,7 @@ $("repo-form").addEventListener("submit", ev => {
     $("game").focus({ preventScroll: true }); return;
   }
   $("repo-input").removeAttribute("aria-invalid");
+  $("repo-input").removeAttribute("aria-errormessage");
   $("repo-input").value = parsed.owner + "/" + parsed.repo;
   loadRepo(parsed.owner, parsed.repo, true, true);
 });
@@ -1754,6 +1802,7 @@ $("game").addEventListener("pointercancel", ev => {
 window.addEventListener("popstate", () => {
   shareSeq++; $("share-link").hidden = true;
   $("repo-input").removeAttribute("aria-invalid");
+  $("repo-input").removeAttribute("aria-errormessage");
   let st = Core.repoParamState(location.search);
   if (st.kind === "none" && location.hash)
     st = Core.repoParamState("?" + location.hash.slice(1));

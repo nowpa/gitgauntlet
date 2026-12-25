@@ -190,8 +190,8 @@ apps, where GitGauntlet is one static file with no server.
 session exploring your repo (folders as rooms, fog for unread
 code, failing tests as monsters) rather than a game you play
 against the repo yourself. For scale, gh-dungeons (90 stars) is
-the ceiling in this niche; the other builds above were at 0 stars
-when checked.
+the ceiling in this niche; repo-dungeon, gitquest, and
+Codebase Dungeon were at 0 stars when checked.
 
 GitGauntlet's niche is the combination: one HTML file, no server,
 a repo-name-seeded `?repo=` share link, files-plus-issues mapping,

@@ -235,7 +235,7 @@ const okRoutes = {
                { number: 2, state: "open", title: "a PR", labels: [],
                  pull_request: {} } ],
   "/commits": [{sha:"aaaaaaa"}, {sha:"bbbbbbb"}, {sha:"ccccccc"}],
-  "api.github.com/repos/a/b": { default_branch: "main" },
+  "api.github.com/repos/a/b": { default_branch: "main", full_name: "a/b" },
 };
 
 test("loadRepoData builds dungeon data and filters out pull requests", async () => {
@@ -961,7 +961,7 @@ test("label negation bounded set and plural bugs", () => {
   assert.equal(Core.enemyHp({labels:["bugs"]}), 3);
   assert.equal(Core.enemyHp({labels:["type:bugs"]}), 3);
   assert.equal(Core.enemyHp({labels:[...Array(50).fill("x"),"bug"]}), 3);
-  assert.match(html, /aria-describedby="repo-hint status"/);
+  assert.match(html, /aria-errormessage", "status"/);
 });
 
 test("malformed API arrays unknown, closed excluded, sha deduped", async () => {
@@ -1263,7 +1263,7 @@ test("branch 404 HEAD fallback, ghost/empty meta, Link page, clause negation", a
   assert.equal(Core.enemyHp({labels:["cyber-security"]}), 3);
   // Page wiring: empty rate header, Link parsing, alias LRU pair.
   assert.match(html, /Number\(""\)===0 lies/);
-  assert.match(html, /rel="next"/);
+  assert.match(html, /rel\\s\*=/);
   assert.match(html, /Refresh the alias twin too/);
   assert.match(html, /drop oldest pair first/);
   assert.match(html, /AbortSignal\.any/);
@@ -1283,7 +1283,7 @@ test("branch 404 HEAD fallback, ghost/empty meta, Link page, clause negation", a
     "a","b"), /abuse detection\)/);
   assert.match(Core.describeLoadError({status:403,retryAfter:-5},
     "a","b"), /throttling.*Try again shortly/);
-  assert.match(html, /aria-describedby="repo-hint status"/);
+  assert.match(html, /aria-errormessage", "status"/);
   assert.match(html, /!ra\.trim\(\)/);
   // questSampled false positives: complete data is not sampled.
   const allPr = Array.from({length:100},(_,i)=>({number:1000+i,
@@ -1309,6 +1309,52 @@ test("branch 404 HEAD fallback, ghost/empty meta, Link page, clause negation", a
   assert.match(Core.describeLoadError({status:403,
     apiMessage:"Without SAML authorization you cannot access this"},
     "a","b"), /requires SAML/);
+  for (const l of ["not: bug","no: critical","never: bug",
+                   "hardly a bug","anything but a bug"])
+    assert.equal(Core.enemyHp({labels:[l]}), 2, l);
+  assert.match(html, /if \(link !== null\)/);
+  const zw = await Core.loadRepoData("a","b", base(() =>
+    [{number:1,state:"open",title:"\u200b\ufeff",labels:[]}],
+    {default_branch:"main"}));
+  assert.equal(zw.data.issuesKnown, false);
+  for (const m of ["SAML authorization is optional","Optional SAML SSO",
+                   "SAML enforcement is optional"])
+    assert.doesNotMatch(Core.describeLoadError(
+      {status:403,apiMessage:m},"a","b"), /requires SAML/, m);
+  assert.match(Core.describeLoadError({status:403,
+    apiMessage:"SAML is not optional"},"a","b"), /requires SAML/);
+  for (const m of ["API rate limit not exceeded",
+                   "Rate limit exceeded is not the cause"])
+    assert.doesNotMatch(Core.describeLoadError(
+      {status:403,apiMessage:m},"a","b"), /anonymous rate limit/, m);
+  for (const l of ["bug-fix","security: optional","critical (optional)",
+                   "optional security"])
+    assert.equal(Core.enemyHp({labels:[l]}), 2, l);
+  const sparse2 = await Core.loadRepoData("a","b",
+    base(() => [], {default_branch:"main"}));
+  assert.equal(sparse2.data.metaKnown, false);
+  for (const l of ["security-optional","critical/optional","bug: fix",
+                   "cybersecurity optional"])
+    assert.equal(Core.enemyHp({labels:[l]}), 2, l);
+  assert.doesNotMatch(Core.describeLoadError({status:403,
+    apiMessage:"SAML optionally enforced"},"a","b"), /requires SAML/);
+  // HEAD fallback non-404 error is diagnosed, not swallowed as 404.
+  const fjHead403 = async url => {
+    if (url.includes("/git/trees/gone")) throw httpError(404);
+    if (url.includes("/git/trees/HEAD")) throw httpError(403);
+    if (url.includes("/issues")) return [];
+    if (url.includes("/commits")) return [{sha:"abc1234"}];
+    return {default_branch:"gone", full_name:"a/b"};
+  };
+  await assert.rejects(Core.loadRepoData("a","b",fjHead403),
+    err => err.status === 403 && !err.kind);
+  const bidi = await Core.loadRepoData("a","b", base(() =>
+    [{number:1,state:"open",title:"\u202e\u00ad",labels:[]}],
+    {default_branch:"main", full_name:"a/b"}));
+  assert.equal(bidi.data.issuesKnown, false);
+  const sparse3 = await Core.loadRepoData("a","b", base(() => [],
+    {default_branch:42, full_name:"a/b"}));
+  assert.equal(sparse3.data.metaKnown, false);
   const dup = await Core.loadRepoData("a","b", async url =>
     url.includes("/git/trees/")
       ? {tree:[{type:"blob",path:"x.js"},{type:"blob",path:"x.js"}]}
@@ -1316,7 +1362,7 @@ test("branch 404 HEAD fallback, ghost/empty meta, Link page, clause negation", a
       : url.includes("/commits") ? [{sha:"abc1234"}]
       : {default_branch:"main"});
   assert.match(dup.notes.join(" "), /de-duplicated/);
-  assert.doesNotMatch(dup.notes.join(" "), /could not be read/);
+  assert.doesNotMatch(dup.notes.join(" "), /file-list entries could not be read/);
   // treeBad partial propagates to world/board/win, not just notes.
   for (const tree of [
       {tree:[{type:"blob",path:"a.js"},{type:"blob",path:42}]},
@@ -1356,4 +1402,16 @@ test("branch 404 HEAD fallback, ghost/empty meta, Link page, clause negation", a
   pw.walls = []; pw.player = {x:pw.exit.x-1, y:pw.exit.y};
   pw.artifacts[0].taken = true;
   assert.match(Core.move(pw,1,0).message, /partial/);
+  for (const l of ["disabled critical","removed bug","deprecated bug",
+                   "obsolete security","bug: no","bug=none",
+                   "(formerly) bug","bug (formerly)"])
+    assert.equal(Core.enemyHp({labels:[l]}), 2, l);
+  assert.match(Core.describeLoadError({status:403,
+    apiMessage:"Not a secondary rate limit, API rate limit exceeded"},
+    "a","b"), /anonymous rate limit/);
+  assert.doesNotMatch(Core.describeLoadError({status:403,
+    apiMessage:"Abuse detection is disabled"},"a","b"), /throttling/);
+  assert.doesNotMatch(Core.describeLoadError({status:403,
+    apiMessage:"SAML is not optional but SSO is not required"},
+    "a","b"), /requires SAML/);
 });

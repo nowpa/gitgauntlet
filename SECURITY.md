@@ -38,6 +38,6 @@ it knew. Inputs are the repo name you type and GitHub API responses
 (issue titles and file paths are treated as untrusted text and are
 never injected as markup). The share link contains only the
 owner/repo. Cost surface: unauthenticated GitHub API requests from
-your IP (4–5 per dungeon, 60/hour anonymous limit). Succession: if
+your IP (4–6 per dungeon, 60/hour anonymous limit). Succession: if
 maintenance stops, the repo will be archived with a note here and
 in the README rather than left silently stale.
