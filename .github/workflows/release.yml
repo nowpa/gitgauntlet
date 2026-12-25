@@ -56,6 +56,10 @@ jobs:
           heading_date="$(grep -Eo "^## ${ver_re} - [0-9]{4}-[0-9]{2}-[0-9]{2}$" CHANGELOG.md | grep -Eo '[0-9]{4}-[0-9]{2}-[0-9]{2}$')"
           date -d "$heading_date" +%F >/dev/null || {
             echo "CHANGELOG date $heading_date is not a real date" >&2; exit 1; }
+          taipei_today="$(TZ=Asia/Taipei date +%F)"
+          if [[ "$heading_date" > "$taipei_today" ]]; then
+            echo "CHANGELOG date $heading_date is after Taipei today $taipei_today" >&2; exit 1
+          fi
           {
             echo ""
             echo "## Play"
@@ -79,6 +83,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "release $TAG already exists; not recreating (immutable)"
+            exit 0
+          fi
           gh release create "$TAG" \
             "gitgauntlet-${TAG}.zip" \
             "gitgauntlet-${TAG}.zip.sha256" \

@@ -155,7 +155,7 @@ Honest list, not fine print:
 | Winnable | Guaranteed by construction (layout + combat math, test-swept) | Roguelike rules | Not checked |
 
 Also in this space: [Codebase Dungeon](https://github.com/aimadetools/codebase-dungeon)
-(aimadetools; per its dev.to write-up) has an AI model read the source and turn real bugs
+(aimadetools; per its [dev.to write-up](https://dev.to/ai_made_tools/i-turned-any-github-repo-into-a-playable-dungeon-gemma-4-finds-real-bugs-and-turns-them-into-314k)) has an AI model read the source and turn real bugs
 into a text adventure with a code-review report — deeper analysis,
 but it is built on an AI model reading the source, where
 GitGauntlet is one dependency-free file with no model or key.

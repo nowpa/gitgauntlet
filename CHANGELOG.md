@@ -43,7 +43,7 @@ Planned as 0.1.1; not yet tagged or released.
   Restart cancels a pending load. Ghost API objects (issues
   without a number, commits without a SHA) are ignored.
 
-Tests: 55.
+Tests: 56.
 
 ## 0.1.0 - 2026-12-25
 

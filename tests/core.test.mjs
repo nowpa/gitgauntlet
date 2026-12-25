@@ -836,3 +836,17 @@ test("clone token forms and first-valid ?repo= parse", () => {
     {owner:"a", repo:"b"});
   assert.match(Core.describeLoadError(httpError(401), "a", "b"), /authentication/);
 });
+
+test("reserved copilot/advisories, clone value flags, chinese quotes", () => {
+  for (const r of ["copilot","advisories"])
+    assert.equal(Core.parseRepoInput(`https://github.com/${r}/foo`), null, r);
+  for (const input of [
+    "git clone --upload-pack /usr/bin/git-upload-pack https://github.com/owner/repo.git",
+    "git clone -qb main https://github.com/owner/repo.git",
+    "git -C /tmp clone https://github.com/owner/repo.git",
+    "「owner/repo」", "（owner/repo）。", "owner/repo：",
+  ]) assert.deepEqual(plain(Core.parseRepoInput(input)),
+       { owner: "owner", repo: "repo" }, input);
+  const deep = "https://github.com/owner/repo/blob/main/" + "a/".repeat(5000);
+  assert.deepEqual(plain(Core.parseRepoInput(deep)), {owner:"owner", repo:"repo"});
+});
