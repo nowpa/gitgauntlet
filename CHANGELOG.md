@@ -5,6 +5,8 @@
 Planned as 0.1.1; not yet tagged or released.
 
 ### Added
+- `ACCESSIBILITY.md` statement and an original
+  `docs/social-preview.png` (1280x640).
 - Traditional Chinese README (README.zh-TW.md) and a canonical
   .github/labels.yml (17 labels). No-referrer policy, higher
   contrast borders/placeholder, 44px mobile buttons.
