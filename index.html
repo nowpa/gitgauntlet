@@ -1808,9 +1808,7 @@ $("share-btn").addEventListener("click", async () => {
   const write = (shareWriteChain = (shareWriteChain || Promise.resolve())
     .catch(() => {})  // a failed copy must not poison later copies
     .then(() => seq === shareSeq
-      ? Promise.race([navigator.clipboard.writeText(url),
-          new Promise((_, reject) => setTimeout(
-            () => reject(new Error("clipboard timeout")), 3000))])
+      ? navigator.clipboard.writeText(url)
       : Promise.reject(Object.assign(new Error("stale share"), { stale: true }))));
   try { await write;
         if (seq === shareSeq) setStatus("Share link copied: " + url + note); }
@@ -1869,6 +1867,8 @@ for (const btn of document.querySelectorAll("[data-move]")) {
   for (const evName of ["pointerup", "pointercancel", "lostpointercapture"])
     btn.addEventListener(evName, stop);  // capture keeps events on the button
   window.addEventListener("blur", () => stop());
+  window.addEventListener("pointerup", stop);
+  window.addEventListener("pointercancel", stop);
   btn.addEventListener("contextmenu", ev => ev.preventDefault());  // long-press
   btn.addEventListener("click", ev => {
     if (ev.detail > 0 && Date.now() < suppressClickUntil) return;  // pointer already moved
@@ -1912,6 +1912,8 @@ window.addEventListener("popstate", () => {
   if (st.kind === "none" && location.hash)
     st = Core.repoParamState("?" + location.hash.slice(1));
   if (st.kind === "ok") {
+    if (Core.isDuplicateLoad(currentRepo, st.repo.owner, st.repo.repo)
+        && !pendingRepo) return;  // hash-only entry: keep progress
     $("repo-input").value = st.repo.owner + "/" + st.repo.repo;
     if (window.self !== window.top &&
         !loadCache.has((st.repo.owner + "/" + st.repo.repo).toLowerCase())) {
@@ -1922,6 +1924,7 @@ window.addEventListener("popstate", () => {
         st.repo.owner + "/" + st.repo.repo + ".");
     } else loadRepo(st.repo.owner, st.repo.repo, false);
   } else {
+    if (st.kind === "none" && !currentRepo && !pendingRepo) return;
     cancelPendingLoad(); retryRepo = null; $("repo-input").value = "";
     start(Core.demoData(), null, false);
     document.title = "GitGauntlet — turn a public GitHub repo into a playable dungeon";

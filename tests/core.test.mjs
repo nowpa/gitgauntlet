@@ -950,7 +950,7 @@ test("PR flood unknown, artifact names unique, label negation+", async () => {
   assert.equal(Core.shareUrl("blob:https://x/1","o","r"), "?repo=o%2Fr");
   assert.match(html, /pendingRepo \|\| currentRepo \|\| retryRepo/);
   assert.match(html, /Dungeon restarted/);
-  assert.match(html, /clipboard timeout/);
+  assert.match(html, /shareWriteChain/);
 });
 
 test("label negation bounded set and plural bugs", () => {
