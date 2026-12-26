@@ -33,8 +33,9 @@ expected instead. There is no bounty program.
 ## Threat model and data
 
 Assets: none stored. GitGauntlet keeps no accounts, no cookies, no
-local storage, and no telemetry; closing the tab deletes everything
-it knew. Inputs are the repo name you type and GitHub API responses
+local storage, and no telemetry; closing the tab deletes its
+in-memory state (browser history and any share link you copied
+remain, as with any page). Inputs are the repo name you type and GitHub API responses
 (issue titles and file paths are treated as untrusted text and are
 never injected as markup). The share link contains only the
 owner/repo. Cost surface: unauthenticated GitHub API requests from

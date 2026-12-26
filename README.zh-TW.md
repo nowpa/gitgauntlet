@@ -5,7 +5,7 @@
 最新 30 筆有效 commit（valid commits，重複 SHA 只算一次）是否填滿第一頁決定攻擊力。收集地城內全部寶物、
 關閉抽樣的 issue、從出口逃出（issue 未完整載入時通關會標示 partial）。
 
-▶ 立即遊玩：https://nowpa.github.io/gitgauntlet/
+▶ 立即遊玩：https://nowpa.github.io/gitgauntlet/（Pages 追蹤最新 main，可能含未發布變更）
 分享地城：https://nowpa.github.io/gitgauntlet/?repo=torvalds%2Flinux
 
 一個 HTML 檔，無 build、無帳號、無相依套件。點擊棋盤後用方向鍵/WASD
