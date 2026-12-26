@@ -16,7 +16,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-latest, macos-latest]
+        # macos-26-intel pinned: arm64 macos-latest jobs repeatedly
+        # queue-cancelled with zero steps (attempts 1-3 on 9bea185,
+        # 2026-12-26); same Node tests still run on macOS, matching
+        # the repofresco pin. Required-check names updated in sync.
+        os: [ubuntu-24.04, windows-latest, macos-26-intel]
         node: ["20", "22"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
