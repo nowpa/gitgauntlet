@@ -360,12 +360,13 @@ const GitGauntletCore = (() => {
     let rawAll = String(search || "");
     if (rawAll.length > 8192) {
       const at = rawAll.search(/[?&#;]repo=/i);
-      if (at >= 0 && at <= 8192) {
-        // A repo value crossing the cap would truncate into a
-        // different, valid-looking repo: reject, never guess.
-        const rest = rawAll.slice(at + 6);
+      // Any repo value crossing the cap would truncate into a
+      // different, valid-looking repo: reject, never guess.
+      for (const m of rawAll.matchAll(/[?&#;]repo=/gi)) {
+        if (m.index > 8192) break;
+        const rest = rawAll.slice(m.index + 6);
         const end = rest.search(/[&#;]/);
-        if (at + 6 + (end < 0 ? rest.length : end) > 8192)
+        if (m.index + 6 + (end < 0 ? rest.length : end) > 8192)
           return { kind: "invalid", value: "" };
       }
       rawAll = at > 8192 ? "?" + rawAll.slice(at + 1, at + 2049)
@@ -374,7 +375,7 @@ const GitGauntletCore = (() => {
     const raw = rawAll.replace(/^\?/, "").replace(/;/g, "&");
     const values = [];
     for (const [k, v] of new URLSearchParams(raw))
-      if (k.toLowerCase() === "repo" && values.length < 8)
+      if (k.toLowerCase() === "repo" && values.length < 64)
         values.push(v.slice(0, 2048));
     if (!values.length) return { kind: "none" };
     const validRepos = new Set(values.map(v => {

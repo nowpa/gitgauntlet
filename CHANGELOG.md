@@ -19,6 +19,12 @@ Planned as 0.1.1; not yet tagged or released.
   **Cancel load** appears while a dungeon is loading.
 
 ### Fixed
+- Blank (space-only) filenames load as legal files, long display
+  text is marked with an ellipsis when truncated, a truncated
+  tree reports partial instead of caching as complete, label
+  underscores read as spaces for negation, and duplicate distinct
+  `?repo=` values (including past the query cap) are rejected
+  instead of silently picking one.
 - A vanished default branch (tree 404) now retries HEAD instead of
   reporting the repo as not found, and a tree failure aborts the
   optional issues/commits calls instead of spending quota. A tree
