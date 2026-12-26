@@ -1467,3 +1467,31 @@ test("branch 404 HEAD fallback, ghost/empty meta, Link page, clause negation", a
     apiMessage:"SAML is not optional but SSO is not required"},
     "a","b"), /requires SAML/);
 });
+
+test("demo GIF, labels.yml, and Scorecard workflow stay honest", () => {
+  const gif = readFileSync(new URL("../docs/demo.gif", import.meta.url));
+  assert.equal(gif.subarray(0, 6).toString("ascii"), "GIF89a");
+  assert.equal(gif.readUInt16LE(6), 720);
+  assert.equal(gif.readUInt16LE(8), 620);
+  assert.equal(gif[gif.length - 1], 0x3b); // GIF trailer
+  assert.ok(gif.length > 10000);
+  const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
+  const zh = readFileSync(new URL("../README.zh-TW.md", import.meta.url), "utf8");
+  // Rendered animation must never be passed off as a screenshot.
+  assert.match(readme, /docs\/demo\.gif/);
+  assert.match(readme, /Rendered animation, not a browser screenshot/);
+  assert.match(zh, /docs\/demo\.gif/);
+  assert.match(zh, /不是瀏覽器實機截圖/);
+  const labels = readFileSync(
+    new URL("../.github/labels.yml", import.meta.url), "utf8");
+  const names = [...labels.matchAll(/^- name: "([^"]+)"/gm)].map(m => m[1]);
+  assert.equal(names.length, 17);
+  assert.equal(new Set(names).size, 17);
+  for (const m of labels.matchAll(/color: "([0-9a-f]{6})"/g))
+    assert.match(m[1], /^[0-9a-f]{6}$/);
+  assert.equal([...labels.matchAll(/color: "/g)].length, 17);
+  const scorecard = readFileSync(
+    new URL("../.github/workflows/scorecard.yml", import.meta.url), "utf8");
+  assert.match(scorecard, /ossf\/scorecard-action@[0-9a-f]{40}/);
+  assert.match(scorecard, /publish_results: true/);
+});

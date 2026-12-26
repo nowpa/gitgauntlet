@@ -23,12 +23,17 @@ dungeon directly: https://nowpa.github.io/gitgauntlet/?repo=torvalds%2Flinux
 (Pages tracks the latest `main` build, which may include unreleased
 changes ahead of the latest tagged release.)
 
-![Rendered illustration of the built-in demo dungeon: @ is you, ◆ are file artifacts, ✕ are open issues, ▦ is the locked exit](docs/demo.png)
+![Animated rendered illustration of the built-in demo dungeon being
+cleared: @ (you) collects ◆ file artifacts, fights ✕ open issues,
+then escapes through the exit once it opens](docs/demo.gif)
 
-*Rendered illustration of the demo dungeon, not a browser
-screenshot; the HUD is simplified (the real page also shows the
-repo form, direction buttons, and log, and the exit glyph changes
-▦ → ▣ when it opens).*
+*Rendered animation, not a browser screenshot: the frames are drawn
+from the game's own core logic (`buildWorld`/`demoData`/`move` in
+`index.html`, driven by `docs/make_demo_gif.py`), and the HUD is
+simplified — the real page also shows the repo form, direction
+buttons, and log, and the exit glyph changes ▦ → ▣ when it opens.
+A still of the starting board is [docs/demo.png](docs/demo.png),
+with the same rendered-illustration status.*
 
 ## Play in 10 seconds
 
@@ -236,4 +241,13 @@ api.github.com for the repo you type.
 More by [nowpa](https://github.com/nowpa):
 [CapOrClean](https://github.com/nowpa/cap-or-clean) ·
 [TriggerKiln](https://github.com/nowpa/triggerkiln) ·
-[RepoFresco](https://github.com/nowpa/repofresco).
+[RepoFresco](https://github.com/nowpa/repofresco) ·
+[GridGumshoe](https://github.com/nowpa/gridgumshoe).
+
+An OpenSSF Scorecard workflow is prepared at
+`.github/workflows/scorecard.yml` (pushes to `main`, weekly,
+branch-protection-rule changes, SHA-pinned); no score is claimed
+until its first published run completes. There is no GitHub
+Action to list on the Marketplace — this is a pure-frontend game
+distributed via GitHub Pages and the release zip — so Marketplace
+listing is not applicable, recorded here rather than stuffed in.

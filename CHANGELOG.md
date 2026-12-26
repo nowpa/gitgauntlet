@@ -5,6 +5,12 @@
 Planned as 0.1.1; not yet tagged or released.
 
 ### Added
+- Animated demo GIF (`docs/demo.gif`, 44 frames, 720x620) rendered
+  from the game's own core logic by `docs/make_demo_gif.py`, with
+  alt text and a not-a-browser-screenshot caption in both READMEs;
+  an OpenSSF Scorecard workflow (`.github/workflows/scorecard.yml`,
+  SHA-pinned, publishes results) — no score is claimed until its
+  first published run completes.
 - `ACCESSIBILITY.md` statement and an original
   `docs/social-preview.png` (1280x640).
 - Traditional Chinese README (README.zh-TW.md) and a canonical
