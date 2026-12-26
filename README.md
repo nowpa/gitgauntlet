@@ -1,6 +1,7 @@
 # GitGauntlet
 
 [![CI](https://github.com/nowpa/gitgauntlet/actions/workflows/ci.yml/badge.svg)](https://github.com/nowpa/gitgauntlet/actions/workflows/ci.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/nowpa/gitgauntlet/badge)](https://scorecard.dev/viewer/?uri=github.com/nowpa/gitgauntlet)
 
 **Turn a public GitHub repository into a playable dungeon.**
 
@@ -244,10 +245,10 @@ More by [nowpa](https://github.com/nowpa):
 [RepoFresco](https://github.com/nowpa/repofresco) ·
 [GridGumshoe](https://github.com/nowpa/gridgumshoe).
 
-An OpenSSF Scorecard workflow is prepared at
-`.github/workflows/scorecard.yml` (pushes to `main`, weekly,
-branch-protection-rule changes, SHA-pinned); no score is claimed
-until its first published run completes. There is no GitHub
+OpenSSF Scorecard runs from `.github/workflows/scorecard.yml`
+(pushes to `main`, weekly, branch-protection-rule changes,
+SHA-pinned) and publishes its results; the badge above is the
+live published score, not a self-assessment. There is no GitHub
 Action to list on the Marketplace — this is a pure-frontend game
 distributed via GitHub Pages and the release zip — so Marketplace
 listing is not applicable, recorded here rather than stuffed in.
